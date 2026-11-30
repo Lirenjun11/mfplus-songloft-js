@@ -44,6 +44,20 @@ jobs:
         if: steps.version.outputs.changed == 'true'
         run: npm ci
 
+      # Upstream @songloft/jsc-linux-x64@2.26.0 ships bin/jsc as mode 0644,
+      # so execFileSync fails and the builder silently falls back to main.js.
+      - name: Fix jsc binary permission
+        if: steps.version.outputs.changed == 'true'
+        shell: bash
+        run: |
+          JSC_BIN=node_modules/@songloft/jsc-linux-x64/bin/jsc
+          if [ -f "$JSC_BIN" ]; then
+            chmod +x "$JSC_BIN"
+            "$JSC_BIN" --help >/dev/null 2>&1 && echo "jsc ready" || { echo "jsc binary not runnable"; exit 1; }
+          else
+            echo "jsc binary missing: $JSC_BIN"; exit 1
+          fi
+
       - name: Type check
         if: steps.version.outputs.changed == 'true'
         run: npx tsc --noEmit
@@ -51,6 +65,16 @@ jobs:
       - name: Build plugin
         if: steps.version.outputs.changed == 'true'
         run: npm run build
+
+      # Never publish a fallback build: manifest declares main:"main.jsc".
+      - name: Verify compiled entry
+        if: steps.version.outputs.changed == 'true'
+        shell: bash
+        run: |
+          if [ ! -f dist/_build/main.jsc ]; then
+            echo "FATAL: main.jsc missing - builder fell back to main.js; refusing to release"; exit 1
+          fi
+          unzip -l dist/mfplus.jsplugin.zip | grep -q ' main.jsc$' || { echo "FATAL: main.jsc not in zip"; exit 1; }
 
       - name: Publish release
         if: steps.version.outputs.changed == 'true'
