@@ -1,11 +1,12 @@
 {
   "name": "mfplus",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "mfplus插件",
   "author": "HW-RJ",
   "entryPath": "mfplus",
   "main": "main.jsc",
   "permissions": ["storage", "songs.read", "songs.write", "playlists.read", "jsenv", "fs", "inter-plugin"],
+  "publicPaths": ["/lyric-search", "/api/lyric-search"],
   "updateUrl": "https://raw.githubusercontent.com/Lirenjun11/mfplus-songloft-js/refs/heads/main/plugin.json",
   "download_url": "https://github.com/Lirenjun11/mfplus-songloft-js/releases/latest/download/mfplus.jsplugin.zip",
   "entryHash": "",

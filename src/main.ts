@@ -35,6 +35,8 @@ interface MediaSource {
   userAgent?: string;
   quality?: string;
   _fallback?: string[];
+  /** 内部标记：本次直链来自短缓存（命中时可跳过重复写库） */
+  _cached?: boolean;
 }
 
 interface LyricResult {
@@ -78,6 +80,8 @@ interface MusicFreePlugin {
   platform: string;
   version: string;
   srcUrl?: string;
+  /** MusicFree 插件声明的可搜索类型（music/sheet/album/artist）；未声明视为不限制 */
+  supportedSearchType?: string[];
   search?: (query: string, page: number, type: string) => Promise<SearchResult>;
   getMediaSource?: (musicItem: MusicItem, quality: string) => Promise<MediaSource | null>;
   getLyric?: (musicItem: MusicItem) => Promise<LyricResult | null>;
@@ -119,13 +123,52 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   ]);
 }
 
+// 音源直链短缓存：同一首歌 + 同一请求音质在 TTL 内直接复用，避免每次点播都
+// 走一遍第三方解析（反代/网络慢时这是首响延迟的主要来源）。直链有时效，
+// 3 分钟内复用是安全的；过期后自动重新解析。
+const SOURCE_CACHE_TTL = 3 * 60 * 1000;
+const SOURCE_CACHE_MAX = 200;
+const sourceCache = new Map<string, { source: MediaSource; expireAt: number }>();
+
+function sourceCacheKey(platform: string, musicItem: any, quality: string): string {
+  const id = musicItem.id ?? musicItem.songmid ?? musicItem.hash ?? musicItem.copyrightId;
+  const artist = Array.isArray(musicItem.artist) ? musicItem.artist.join('/') : String(musicItem.artist || '');
+  const base = (id !== undefined && id !== null && String(id) !== '') ? String(id) : `${musicItem.title || ''}:${artist}`;
+  return `${platform}|${base}|${quality}`;
+}
+
+function readSourceCache(key: string): MediaSource | null {
+  const hit = sourceCache.get(key);
+  if (!hit) return null;
+  if (hit.expireAt <= Date.now()) {
+    sourceCache.delete(key);
+    return null;
+  }
+  return { ...hit.source, _cached: true } as MediaSource;
+}
+
+function writeSourceCache(key: string, source: MediaSource): void {
+  if (sourceCache.size >= SOURCE_CACHE_MAX) {
+    const oldest = sourceCache.keys().next().value;
+    if (oldest !== undefined) sourceCache.delete(oldest);
+  }
+  sourceCache.set(key, { source, expireAt: Date.now() + SOURCE_CACHE_TTL });
+}
+
+// 音源解析单独的超时：30s 一个音质、串行降级 4 级最坏要 2 分钟，
+// 反代下更容易触发长等待。12s 足够覆盖正常解析，失败就快速降级。
+const SOURCE_TIMEOUT = 12000;
+
 async function resolveMediaSourceWithFallback(plugin: MusicFreePlugin, musicItem: MusicItem, quality: string, platform: string): Promise<MediaSource | null> {
   const startIdx = QUALITY_ORDER.indexOf(quality);
   if (startIdx === -1) return null;
+  const cacheKey = sourceCacheKey(platform, musicItem, quality);
+  const cached = readSourceCache(cacheKey);
+  if (cached) return cached;
   for (let i = startIdx; i < QUALITY_ORDER.length; i++) {
     const q = QUALITY_ORDER[i];
     try {
-      const source = await withTimeout(plugin.getMediaSource!(musicItem, q), PLUGIN_TIMEOUT, `getMediaSource[${platform}][${q}]`);
+      const source = await withTimeout(plugin.getMediaSource!(musicItem, q), SOURCE_TIMEOUT, `getMediaSource[${platform}][${q}]`);
       if (source && source.url) {
         // 校验返回的 URL 是否为不可播放的加密/私有格式（如 mgg/kgm/qmc 等）
         const unplayable = detectUnplayableFormat(source.url, source);
@@ -143,7 +186,9 @@ async function resolveMediaSourceWithFallback(plugin: MusicFreePlugin, musicItem
         }
         // 优先使用从 URL 检测到的真实音质作为返回值，避免界面显示与实际不符
         const finalQuality = urlQuality || q;
-        return { ...source, quality: finalQuality, _fallback: i > startIdx ? QUALITY_ORDER.slice(startIdx, i) : undefined };
+        const resolved: MediaSource = { ...source, quality: finalQuality, _fallback: i > startIdx ? QUALITY_ORDER.slice(startIdx, i) : undefined };
+        writeSourceCache(cacheKey, resolved);
+        return resolved;
       }
     } catch (error) {
       songloft.log.warn(`getMediaSource[${platform}][${q}] failed: ${error}, trying lower quality`);
@@ -439,6 +484,9 @@ router.get('/plugins', () => {
     platform: plugin.platform,
     version: plugin.version,
     srcUrl: (plugin as any).srcUrl || '',
+    supportedSearchType: Array.isArray((plugin as any).supportedSearchType)
+      ? (plugin as any).supportedSearchType.map((t: any) => String(t))
+      : [],
     enabled: !disabledPlugins.has(url),
     capabilities: {
       search: typeof plugin.search === 'function',
@@ -646,6 +694,12 @@ router.get('/search', async (req) => {
       .filter(([url, plugin]) => {
         if (disabledPlugins.has(url)) return false;
         if (platformFilter && plugin.platform !== platformFilter) return false;
+        // 参考 music_player_web：插件声明了 supportedSearchType 且不含当前类型时跳过，
+        // 避免对不支持的 album/artist 发请求只拿回空结果
+        const supported = (plugin as any).supportedSearchType;
+        if (type !== 'music' && Array.isArray(supported) && supported.length > 0 && supported.indexOf(type) === -1) {
+          return false;
+        }
         return typeof plugin.search === 'function';
       })
       .map(async ([, plugin]) => {
@@ -806,8 +860,12 @@ router.post('/api/host-takeover/play', async (req) => {
     const prev = takeoverEntry(map[key]);
     let songId: number | null = null;
 
-    // 已入库过：刷新直链后复用，避免重复堆积
-    if (prev && prev.songId) {
+    // 直链命中短缓存且宿主里已有这首歌：URL 未变，跳过 songsApi.update，
+    // 反代下能省掉一次宿主写库往返（重复点播几乎立即起播）
+    if (prev && prev.songId && (source as MediaSource)._cached === true) {
+      songId = prev.songId;
+    } else if (prev && prev.songId) {
+      // 已入库过：刷新直链后复用，避免重复堆积
       try {
         await songsApi.update(prev.songId, {
           url: source.url, title, artist, album, duration,
@@ -834,6 +892,22 @@ router.post('/api/host-takeover/play', async (req) => {
     if (songId === null) return jsonResponse({ error: 'create song failed' }, 500);
     map[key] = { songId, coverUrl: coverUrl || (prev ? prev.coverUrl || '' : '') };
     try { await songloft.storage.set('host_takeover_song_map', JSON.stringify(map)); } catch { /* ignore */ }
+
+    // 歌词：异步补写进宿主歌曲，不阻塞起播；没有注册歌词提供者的旧宿主也能看到歌词
+    const createdSongId = songId;
+    if (typeof plugin.getLyric === 'function') {
+      fetchLyricForItem({ ...(musicItem as any), platform })
+        .then(async (info) => {
+          if (!info || !info.rawLrc) return;
+          try {
+            await songsApi.update(createdSongId, {
+              lyric: info.rawLrc,
+              lyricSource: 'mfplus:' + platform,
+            } as any);
+          } catch { /* 宿主不支持写歌词时忽略 */ }
+        })
+        .catch(() => {});
+    }
 
     return jsonResponse({
       songId,
@@ -953,6 +1027,148 @@ router.post('/lyric', async (req) => {
   }
 });
 
+// ===== 宿主歌词提供者（songloft.lyrics）=====
+// 宿主接管播放时自身不解析 MusicFree 音源，需要插件注册歌词提供者；
+// 宿主随后会用歌名/歌手/时长请求 /lyric-search 匹配歌词。
+let lyricsProviderRegistered = false;
+
+function lyricNorm(input: any): string {
+  return String(input || '').toLowerCase().replace(/[\s\-_()[\]{}·.,!?，。！？、'"]/g, '');
+}
+
+function lyricArtistText(value: any): string {
+  return Array.isArray(value) ? value.join(' ') : String(value || '');
+}
+
+function scoreLyricCandidate(item: any, title: string, artist: string, duration: number): number {
+  const t = lyricNorm(item && item.title);
+  const tq = lyricNorm(title);
+  if (!t || !tq) return 0;
+  let score = 0;
+  if (t === tq) score += 100;
+  else if (t.indexOf(tq) !== -1 || tq.indexOf(t) !== -1) score += 40;
+  else return 0;
+
+  const a = lyricNorm(lyricArtistText(item && item.artist));
+  const aq = lyricNorm(artist);
+  if (aq && a) {
+    if (a === aq || a.indexOf(aq) !== -1 || aq.indexOf(a) !== -1) {
+      score += 40;
+    } else {
+      const parts = lyricArtistText(item && item.artist).toLowerCase().split(/[\/,&、]/).map(lyricNorm).filter(Boolean);
+      const qParts = artist.toLowerCase().split(/[\/,&、]/).map(lyricNorm).filter(Boolean);
+      if (parts.some((p) => qParts.some((q) => p.indexOf(q) !== -1 || q.indexOf(p) !== -1))) score += 25;
+    }
+  }
+
+  const d = normalizeDuration(item && item.duration);
+  if (duration > 0 && d > 0) {
+    const diff = Math.abs(d - duration);
+    if (diff <= 3) score += 20;
+    else if (diff <= 8) score += 8;
+  }
+  return score;
+}
+
+/** 用指定 musicItem 直接向同平台插件要歌词 */
+async function fetchLyricForItem(item: any): Promise<{ rawLrc: string; translation: string; source: string } | null> {
+  const platform = item && item.platform;
+  if (!platform) return null;
+  const plugins = Array.from(installedPlugins.entries())
+    .filter(([url, p]) => p.platform === platform && !disabledPlugins.has(url) && typeof p.getLyric === 'function')
+    .map(([, p]) => p);
+
+  for (const plugin of plugins) {
+    try {
+      const lyric = await withTimeout(plugin.getLyric!(item), 8000, `getLyric[${platform}]`);
+      if (lyric && (lyric.rawLrc || lyric.translation)) {
+        return { rawLrc: lyric.rawLrc || '', translation: lyric.translation || '', source: platform };
+      }
+    } catch (error) {
+      songloft.log.warn(`getLyric[${platform}] failed: ${error}`);
+    }
+  }
+  return null;
+}
+
+/** 宿主只给歌名/歌手/时长时，搜索各音源并挑最匹配的再取歌词 */
+async function findLyricByMetadata(title: string, artist: string, duration: number): Promise<{ rawLrc: string; translation: string; source: string } | null> {
+  const query = (title + ' ' + artist).trim();
+  const plugins = Array.from(installedPlugins.entries())
+    .filter(([url, p]) => !disabledPlugins.has(url) && typeof p.search === 'function' && typeof p.getLyric === 'function')
+    .map(([, p]) => p)
+    .slice(0, 6);
+  if (!plugins.length) return null;
+
+  const results = await Promise.allSettled(plugins.map(async (plugin) => {
+    const res = await withTimeout(plugin.search!(query, 1, 'music'), 8000, `LyricSearch[${plugin.platform}]`);
+    const list = res && Array.isArray(res.data) ? res.data : [];
+    return list.map((it: any) => ({ ...it, platform: plugin.platform, duration: normalizeDuration(it.duration) }));
+  }));
+
+  const candidates: { item: any; score: number }[] = [];
+  for (const r of results) {
+    if (r.status !== 'fulfilled') continue;
+    for (const item of r.value) {
+      const score = scoreLyricCandidate(item, title, artist, duration);
+      if (score >= 50) candidates.push({ item, score });
+    }
+  }
+  candidates.sort((x, y) => y.score - x.score);
+
+  for (const candidate of candidates.slice(0, 2)) {
+    const lyric = await fetchLyricForItem(candidate.item);
+    if (lyric && lyric.rawLrc) return lyric;
+  }
+  return null;
+}
+
+async function lyricSearchHandler(req: HTTPRequest): Promise<HTTPResponse> {
+  try {
+    let q: any = parseQuery(req.query || '');
+    if (req.method === 'POST' && !q['title'] && !q['song'] && !q['name']) {
+      try { q = { ...q, ...(await parseBody(req)) }; } catch { /* ignore */ }
+    }
+    const title = String(q['title'] || q['song'] || q['name'] || '').trim();
+    const artist = String(q['artist'] || '').trim();
+    const duration = normalizeDuration(q['duration']);
+    if (!title) return jsonResponse({ lyric: '', rawLrc: '' });
+
+    const found = await findLyricByMetadata(title, artist, duration);
+    if (!found) return jsonResponse({ lyric: '', rawLrc: '' });
+    return jsonResponse({
+      lyric: found.rawLrc,
+      rawLrc: found.rawLrc,
+      translation: found.translation,
+      source: found.source,
+    });
+  } catch (error) {
+    songloft.log.warn(`[lyrics] lyric-search failed: ${error}`);
+    return jsonResponse({ lyric: '', rawLrc: '' }, 200);
+  }
+}
+
+router.get('/lyric-search', lyricSearchHandler);
+router.get('/api/lyric-search', lyricSearchHandler);
+router.post('/lyric-search', lyricSearchHandler);
+router.post('/api/lyric-search', lyricSearchHandler);
+
+async function registerLyricsProvider(): Promise<void> {
+  try {
+    const api = (songloft as any).lyrics;
+    if (!api || typeof api.registerProvider !== 'function') {
+      songloft.log.warn('[lyrics] 当前宿主版本不支持歌词提供者接口');
+      return;
+    }
+    api.registerProvider();
+    lyricsProviderRegistered = true;
+    songloft.log.info('[lyrics] 歌词提供者已注册');
+  } catch (error) {
+    songloft.log.warn(`[lyrics] 注册歌词提供者失败: ${error}`);
+  }
+}
+
+
 router.get('/playlist/import', async (req) => {
   try {
     const queryParams = parseQuery(req.query || '');
@@ -997,11 +1213,46 @@ function normalizeUiScale(value: unknown): number {
   return Math.round(clamped * 100) / 100;
 }
 
+// 播放界面：plugin = 插件自建播放条；host = 宿主全屏播放器 / 队列
+function normalizePlayerUI(value: unknown): 'plugin' | 'host' {
+  return value === 'host' ? 'host' : 'plugin';
+}
+
+// 宿主只在进入插件页时读取 static/songloft-ui.json；按当前设置改写声明，
+// 让宿主播放条的显隐跟随设置（plugin→none，host→host）。
+// 注意：原生客户端会缓存该声明，切换后需完全重启客户端才生效；Web 端不受此限制。
+async function writePlayerBarDeclaration(playerUI: 'plugin' | 'host'): Promise<void> {
+  try {
+    await songloft.fs.writeFile(
+      'static/songloft-ui.json',
+      JSON.stringify({ ui: { playerBar: playerUI === 'host' ? 'host' : 'none' } }),
+      { encoding: 'utf8' }
+    );
+  } catch (error) {
+    songloft.log.warn('写入 songloft-ui.json 失败: ' + String(error));
+  }
+}
+
+async function syncPlayerBarDeclaration(): Promise<void> {
+  try {
+    const raw = await songloft.storage.get('adapter_settings');
+    const settings = raw ? JSON.parse(String(raw)) : {};
+    await writePlayerBarDeclaration(normalizePlayerUI(settings.playerUI));
+  } catch (error) {
+    songloft.log.warn('同步播放栏声明失败: ' + String(error));
+  }
+}
+
 router.get('/settings', async () => {
   try {
     const raw = await songloft.storage.get('adapter_settings');
     const settings = raw ? JSON.parse(String(raw)) : {};
-    return jsonResponse({ defaultQuality: settings.defaultQuality || 'standard', hostTakeover: settings.hostTakeover === true, uiScale: normalizeUiScale(settings.uiScale) });
+    return jsonResponse({
+      defaultQuality: settings.defaultQuality || 'standard',
+      hostTakeover: settings.hostTakeover === true,
+      uiScale: normalizeUiScale(settings.uiScale),
+      playerUI: normalizePlayerUI(settings.playerUI),
+    });
   } catch (error) {
     return jsonResponse({ error: String(error) }, 500);
   }
@@ -1026,8 +1277,21 @@ router.put('/settings', async (req) => {
     if (body.uiScale !== undefined) {
       settings.uiScale = normalizeUiScale(body.uiScale);
     }
+    if (body.playerUI !== undefined) {
+      if (body.playerUI !== 'plugin' && body.playerUI !== 'host') {
+        return jsonResponse({ error: 'Invalid playerUI' }, 400);
+      }
+      settings.playerUI = normalizePlayerUI(body.playerUI);
+      await writePlayerBarDeclaration(settings.playerUI);
+    }
     await songloft.storage.set('adapter_settings', JSON.stringify(settings));
-    return jsonResponse({ success: true, defaultQuality: settings.defaultQuality || 'standard', hostTakeover: settings.hostTakeover === true, uiScale: normalizeUiScale(settings.uiScale) });
+    return jsonResponse({
+      success: true,
+      defaultQuality: settings.defaultQuality || 'standard',
+      hostTakeover: settings.hostTakeover === true,
+      uiScale: normalizeUiScale(settings.uiScale),
+      playerUI: normalizePlayerUI(settings.playerUI),
+    });
   } catch (error) {
     return jsonResponse({ error: String(error) }, 500);
   }
@@ -2570,8 +2834,113 @@ router.post('/api/search/topone', async (req) => {
   }
 });
 
+// ===== 首页数据：宿主歌单 / 收藏 / 本地音乐 =====
+// 参考 music_player_web 首页的统计卡片与「我的歌单」区域，
+// 这里把宿主曲库数据整理成插件首页可直接渲染的结构。
+
+function isFavoritePlaylistName(name: unknown): boolean {
+  const n = String(name || '').trim().toLowerCase();
+  return n === '我的收藏' || n === 'favorites' || n === '收藏';
+}
+
+async function getHostPlaylists(): Promise<any[]> {
+  try {
+    const api = (songloft as any).playlists;
+    if (!api || typeof api.list !== 'function') return [];
+    const list = await api.list();
+    return Array.isArray(list) ? list : [];
+  } catch (error) {
+    songloft.log.warn('读取宿主歌单失败: ' + String(error));
+    return [];
+  }
+}
+
+async function getHostSongs(limit = 100000): Promise<any[]> {
+  try {
+    const api = (songloft as any).songs;
+    if (!api || typeof api.list !== 'function') return [];
+    const list = await api.list({ limit });
+    return Array.isArray(list) ? list : [];
+  } catch (error) {
+    songloft.log.warn('读取宿主歌曲失败: ' + String(error));
+    return [];
+  }
+}
+
+async function getPlaylistFirstCover(playlistId: number): Promise<string> {
+  try {
+    const api = (songloft as any).playlists;
+    if (!api || typeof api.getSongs !== 'function') return '';
+    const songs = await api.getSongs(playlistId, { limit: 1 });
+    if (Array.isArray(songs) && songs[0]) {
+      return String(songs[0].cover_url || '');
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+router.get('/home-stats', async () => {
+  const playlists = await getHostPlaylists();
+  const songs = await getHostSongs();
+  const favorite = playlists.find((p) => isFavoritePlaylistName(p.name));
+  const mine = playlists.filter((p) => !isFavoritePlaylistName(p.name));
+  const localCount = songs.filter((s) => s && s.type === 'local').length;
+  return jsonResponse({
+    plugins: installedPlugins.size,
+    playlists: mine.length,
+    favorites: favorite ? Number(favorite.song_count) || 0 : 0,
+    favoritesId: favorite ? favorite.id : null,
+    local: localCount,
+  });
+});
+
+router.get('/home-playlists', async () => {
+  const playlists = await getHostPlaylists();
+  const mine = playlists.filter((p) => !isFavoritePlaylistName(p.name)).slice(0, 12);
+  // 无自定义封面时并行取歌单第一首歌的封面，避免 12 个歌单串行等待。
+  const result = await Promise.all(mine.map(async (p) => {
+    let cover = String(p.cover_url || '');
+    if (!cover) cover = await getPlaylistFirstCover(Number(p.id));
+    return {
+      id: p.id,
+      name: p.name || '未命名歌单',
+      description: `${Number(p.song_count) || 0} 首`,
+      cover_url: cover,
+      song_count: Number(p.song_count) || 0,
+    };
+  }));
+  return jsonResponse({ playlists: result });
+});
+
+router.get('/home-playlist-songs', async (req) => {
+  try {
+    const qp = parseQuery(req.query || '');
+    const id = parseInt(qp['id'] || '', 10);
+    if (!id) return jsonResponse({ error: 'id is required' }, 400);
+    const api = (songloft as any).playlists;
+    if (!api || typeof api.getSongs !== 'function') {
+      return jsonResponse({ songs: [] });
+    }
+    const songs = await api.getSongs(id);
+    return jsonResponse({ songs: Array.isArray(songs) ? songs : [] });
+  } catch (error) {
+    return jsonResponse({ error: String(error) }, 500);
+  }
+});
+
+router.get('/home-local-songs', async () => {
+  const songs = await getHostSongs(2000);
+  return jsonResponse({ songs: songs.filter((s) => s && s.type === 'local').slice(0, 500) });
+});
+
 async function onInit(): Promise<void> {
   songloft.log.info('MusicFree adapter plugin initialized');
+  // 让宿主播放栏声明与持久化设置保持一致（插件更新会覆盖 static 目录）
+  await syncPlayerBarDeclaration();
+  // 注册为宿主歌词提供者：宿主接管播放时才能把歌词匹配到主程序
+  await registerLyricsProvider();
   // 注册 miot 搜索源独立于插件加载，fire-and-forget 不阻塞 onInit，
   // 避免 loadSavedPlugins 的 IO/网络耗时导致注册超时重试多次。
   registerToMiot();
@@ -2580,6 +2949,12 @@ async function onInit(): Promise<void> {
 
 async function onDeinit(): Promise<void> {
   songloft.log.info('MusicFree adapter plugin deinitialized');
+  try {
+    if (lyricsProviderRegistered && (songloft as any).lyrics && typeof (songloft as any).lyrics.unregisterProvider === 'function') {
+      (songloft as any).lyrics.unregisterProvider();
+      lyricsProviderRegistered = false;
+    }
+  } catch { }
   try {
     if (songloft.comm && typeof songloft.comm.call === 'function') {
       await songloft.comm.call('miot', 'unregister-search-provider', {});

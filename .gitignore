@@ -3,3 +3,5 @@
 /node_modules
 /.workbuddy-ai/
 /.claude/
+# 本地开发用的模拟数据服务，不进公开仓库
+/mock-server.cjs

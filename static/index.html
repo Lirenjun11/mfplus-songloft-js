@@ -12,6 +12,9 @@
     (function () {
       try {
         var de = document.documentElement;
+        // 播放条显隐要等 /settings 返回后才确定；先隐藏插件播放条，
+        // 避免首屏在 host 模式下先闪出插件播放器（设置读到后再按模式决定）。
+        de.classList.add('player-ui-pending');
         if (de.getAttribute('data-theme')) return;
         var theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
         de.setAttribute('data-theme', theme);
@@ -23,15 +26,14 @@
 </head>
 
 <body>
-  <header class="navbar">
-    <nav class="nav-tabs">
-      <button class="nav-tab active" data-tab="home"><span class="material-symbols-outlined">home</span><span>首页</span></button>
-      <button class="nav-tab" data-tab="rank"><span class="material-symbols-outlined">leaderboard</span><span>排行榜</span></button>
-      <button class="nav-tab" data-tab="hotsheet"><span class="material-symbols-outlined">library_music</span><span>热门歌单</span></button>
-      <button class="nav-tab" data-tab="thirdparty"><span class="material-symbols-outlined">playlist_add</span><span>三方歌单</span></button>
-      <button class="nav-tab" data-tab="settings"><span class="material-symbols-outlined">settings</span><span>设置</span></button>
-    </nav>
-  </header>
+  <!-- 左侧图标导航（参考 music_player_web 收起态侧栏：只显示图标，不展开） -->
+  <nav class="side-rail" aria-label="主导航">
+    <button class="nav-tab active" data-tab="home" title="首页"><span class="material-symbols-outlined">home</span></button>
+    <button class="nav-tab" data-tab="rank" title="排行榜"><span class="material-symbols-outlined">leaderboard</span></button>
+    <button class="nav-tab" data-tab="hotsheet" title="热门歌单"><span class="material-symbols-outlined">library_music</span></button>
+    <button class="nav-tab" data-tab="thirdparty" title="三方歌单"><span class="material-symbols-outlined">playlist_add</span></button>
+    <button class="nav-tab" data-tab="settings" title="设置"><span class="material-symbols-outlined">settings</span></button>
+  </nav>
 
   <div class="content">
     <!-- 首页：搜索音乐 + 音乐列表 -->
@@ -45,29 +47,140 @@
         <button class="btn btn-primary btn-small" onclick="goToSettings()">前往设置</button>
       </div>
       <div id="search-bar" class="search-bar">
-        <div class="form-row">
-          <!-- 新增搜索类型下拉框 -->
-          <select id="search-type" class="form-control search-type-select">
-            <option value="music">单曲</option>
-            <option value="sheet">歌单</option>
-          </select>
-          <div class="search-field">
+        <div class="home-search-box">
+          <input id="search-keyword" type="text" placeholder="搜索音乐..." maxlength="50" />
+          <button id="search-btn" class="home-search-submit" type="button" title="搜索">
             <span class="material-symbols-outlined">search</span>
-            <input id="search-keyword" type="text" placeholder="搜索歌曲、歌手或歌单" />
+          </button>
+        </div>
+      </div>
+
+      <!-- ===== 首页内容（参考 music_player_web 首页布局） ===== -->
+      <div id="home-content">
+        <!-- 最近搜索 -->
+        <section id="home-recent" class="page-section" style="display:none">
+          <div class="section-header">
+            <h3>最近搜索</h3>
+            <button class="section-link" onclick="homeClearRecentSearches()">清空</button>
           </div>
-          <button id="search-btn" class="btn btn-primary">搜索</button>
-        </div>
+          <div id="recent-tags" class="search-history-tags"></div>
+        </section>
+
+        <!-- 热门搜索 -->
+        <section id="home-hot" class="page-section" style="display:none">
+          <div class="section-header hot-header">
+            <h3>热门搜索</h3>
+          </div>
+          <div class="hot-subline">
+            <button class="hot-source-tag" id="hot-source-tag" title="点击切换数据源" onclick="homeSwitchHotSource()">加载中</button>
+            <span class="hot-subline-hint">点击切换榜单</span>
+          </div>
+          <div id="hot-keyword-grid" class="hot-keyword-grid"></div>
+          <div id="hot-empty" class="hot-empty" style="display:none">加载中…</div>
+        </section>
+
+        <!-- 快捷统计 -->
+        <section class="hero-section">
+          <button class="hero-item hero-sheets" onclick="homeHeroMySheets()">
+            <span class="material-symbols-outlined">library_music</span>
+            <div class="hero-item-label">我的歌单</div>
+            <div class="hero-item-value" id="hero-sheets-count">0</div>
+          </button>
+          <button class="hero-item hero-favorite" onclick="homeHeroFavorite()">
+            <span class="material-symbols-outlined">favorite</span>
+            <div class="hero-item-label">我的收藏</div>
+            <div class="hero-item-value" id="hero-favorite-count">0</div>
+          </button>
+          <button class="hero-item hero-plugin" onclick="homeHeroPlugin()">
+            <span class="material-symbols-outlined">extension</span>
+            <div class="hero-item-label">插件</div>
+            <div class="hero-item-value" id="hero-plugin-count">0</div>
+          </button>
+          <button class="hero-item hero-local" onclick="homeHeroLocal()">
+            <span class="material-symbols-outlined">music_note</span>
+            <div class="hero-item-label">本地音乐</div>
+            <div class="hero-item-value" id="hero-local-count">0</div>
+          </button>
+        </section>
+
+        <!-- 热门歌单 -->
+        <section id="home-hot-sheets" class="page-section" style="display:none">
+          <div class="section-header">
+            <h3>热门歌单</h3>
+            <button class="section-link" onclick="switchTab('hotsheet')">更多</button>
+          </div>
+          <div id="home-hot-sheets-row" class="h-scroll h-scroll-row"></div>
+        </section>
+
+        <!-- 排行榜 -->
+        <section id="home-toplist" class="page-section" style="display:none">
+          <div class="section-header">
+            <h3>排行榜</h3>
+            <button class="section-link" onclick="switchTab('rank')">更多</button>
+          </div>
+          <div id="home-toplist-row" class="h-scroll h-scroll-row"></div>
+        </section>
+
+        <!-- 我的歌单 -->
+        <section id="home-my-sheets" class="page-section" style="display:none">
+          <div class="section-header">
+            <h3>我的歌单</h3>
+            <button class="section-link" onclick="homeHeroMySheets()">查看全部</button>
+          </div>
+          <div id="home-my-sheets-row" class="h-scroll"></div>
+        </section>
+
+        <!-- 快速搜索 -->
+        <section class="page-section">
+          <div class="section-header">
+            <h3>快速搜索</h3>
+          </div>
+          <div class="quick-search">
+            <button class="quick-search-item" onclick="homeQuickSearch('music')">
+              <span class="material-symbols-outlined">music_note</span>
+              <span>音乐</span>
+            </button>
+            <button class="quick-search-item" onclick="homeQuickSearch('album')">
+              <span class="material-symbols-outlined">album</span>
+              <span>专辑</span>
+            </button>
+            <button class="quick-search-item" onclick="homeQuickSearch('artist')">
+              <span class="material-symbols-outlined">artist</span>
+              <span>歌手</span>
+            </button>
+            <button class="quick-search-item" onclick="homeQuickSearch('sheet')">
+              <span class="material-symbols-outlined">playlist_play</span>
+              <span>歌单</span>
+            </button>
+          </div>
+        </section>
       </div>
-      <div id="hot-songs" class="card" style="display:none">
-        <h2><span class="material-symbols-outlined">music_note</span>热门歌曲</h2>
-        <div id="hot-songs-grid" class="hot-songs-grid"></div>
-      </div>
-      <div id="search-results-wrap" style="display:none">
-        <div class="search-back-bar">
-          <button id="search-back-btn" class="btn btn-small">← 返回热门歌曲</button>
+
+      <!-- 我的歌单 / 我的收藏 / 本地音乐 详情 -->
+      <div id="home-collection-detail" style="display:none">
+        <div class="rank-detail-header">
+          <button class="btn btn-small btn-secondary" onclick="homeCloseCollection()"><span class="material-symbols-outlined">arrow_back</span>返回</button>
+          <h2 id="home-collection-title">歌单</h2>
+          <span id="home-collection-count" class="collection-count"></span>
         </div>
-        <div id="search-source-tabs" class="rank-tabs search-source-tabs"></div>
-        <div id="search-results">
+        <div id="home-collection-songs"></div>
+      </div>
+
+      <div id="search-results-wrap" class="search-page" style="display:none">
+        <div class="search-page-head">
+          <button id="search-back-btn" class="search-back-btn" type="button" title="返回首页">
+            <span class="material-symbols-outlined">arrow_back</span>
+          </button>
+          <div id="search-type-tabs" class="search-type-tabs">
+            <span class="search-type-tab active" data-search-type="music">音乐</span>
+            <span class="search-type-tab" data-search-type="album">专辑</span>
+            <span class="search-type-tab" data-search-type="artist">歌手</span>
+            <span class="search-type-tab" data-search-type="sheet">歌单</span>
+          </div>
+        </div>
+        <div id="search-query-line" class="search-query-line"></div>
+        <div id="search-source-tabs" class="search-source-chips"></div>
+        <div id="search-results" class="search-results-body">
           <div class="empty-state">输入关键词开始搜索</div>
         </div>
         <div id="search-loader" class="empty-state" style="display:none">加载更多...</div>
@@ -76,33 +189,49 @@
 
     <!-- 排行榜 -->
     <section class="tab-page" data-page="rank">
-      <div class="card">
-        <h2><span class="material-symbols-outlined">leaderboard</span>排行榜</h2>
-        <div id="rank-tabs" class="rank-tabs"></div>
-        <div id="rank-list">加载中...</div>
-      </div>
-      <div id="rank-detail" class="card" style="display:none">
-        <div class="rank-detail-header">
-          <button class="btn btn-small btn-secondary" id="rank-back-btn"><span class="material-symbols-outlined">arrow_back</span>返回</button>
-          <h2 id="rank-detail-title">榜单详情</h2>
+      <div id="rank-tabs" class="rank-tabs"></div>
+      <div id="rank-list">加载中...</div>
+      <div id="rank-detail" class="msv-page" style="display:none">
+        <div class="msv-header">
+          <button class="msv-back" id="rank-back-btn" title="返回上一级">
+            <span class="material-symbols-outlined">arrow_back</span>
+          </button>
+          <div class="msv-cover" id="rank-detail-cover"></div>
+          <div class="msv-info">
+            <div class="msv-title" id="rank-detail-title">榜单详情</div>
+            <div class="msv-desc" id="rank-detail-desc"></div>
+            <div class="msv-actions">
+              <button class="msv-playall" onclick="playRankSong(0)">
+                <span class="material-symbols-outlined">play_arrow</span>播放全部
+              </button>
+            </div>
+          </div>
         </div>
-        <div id="rank-detail-songs"></div>
+        <div class="msv-body" id="rank-detail-songs"></div>
       </div>
     </section>
 
     <!-- 热门歌单 -->
     <section class="tab-page" data-page="hotsheet">
-      <div class="card">
-        <h2><span class="material-symbols-outlined">library_music</span>热门歌单</h2>
-        <div id="hs-tags" class="rank-tabs"></div>
-        <div id="hs-list">加载中...</div>
-      </div>
-      <div id="hs-detail" class="card" style="display:none">
-        <div class="rank-detail-header">
-          <button class="btn btn-small btn-secondary" id="hs-back-btn"><span class="material-symbols-outlined">arrow_back</span>返回</button>
-          <h2 id="hs-detail-title">歌单详情</h2>
+      <div id="hs-tags" class="rank-tabs"></div>
+      <div id="hs-list">加载中...</div>
+      <div id="hs-detail" class="msv-page" style="display:none">
+        <div class="msv-header">
+          <button class="msv-back" id="hs-back-btn" title="返回上一级">
+            <span class="material-symbols-outlined">arrow_back</span>
+          </button>
+          <div class="msv-cover" id="hs-detail-cover"></div>
+          <div class="msv-info">
+            <div class="msv-title" id="hs-detail-title">歌单详情</div>
+            <div class="msv-desc" id="hs-detail-desc"></div>
+            <div class="msv-actions">
+              <button class="msv-playall" onclick="playHsSong(0)">
+                <span class="material-symbols-outlined">play_arrow</span>播放全部
+              </button>
+            </div>
+          </div>
         </div>
-        <div id="hs-detail-songs"></div>
+        <div class="msv-body" id="hs-detail-songs"></div>
       </div>
     </section>
 
@@ -162,6 +291,21 @@
             <input id="host-takeover" type="checkbox" />
             <span class="switch-slider"></span>
           </label>
+        </div>
+        <div class="setting-item">
+          <div class="setting-info">
+            <div class="setting-name">播放界面</div>
+            <div class="setting-desc">选「插件播放器」显示插件自己的播放条；选「Songloft 播放器」在宿主有歌时隐藏插件播放条，改用宿主底部播放条显示。宿主会按插件版本缓存这个声明，切换后插件会自动刷新一次页面让它重新读取。与「宿主播放器接管」相互独立</div>
+          </div>
+          <select id="player-ui" class="form-control">
+            <option value="plugin">插件播放器</option>
+            <option value="host">Songloft 播放器</option>
+          </select>
+        </div>
+        <div id="player-ui-status"></div>
+        <div id="player-ui-actions" style="display:none;gap:8px;margin-top:8px">
+          <button class="btn btn-small" onclick="openHostFullPlayer()">打开宿主播放器</button>
+          <button class="btn btn-small" onclick="openHostQueueUI()">打开宿主队列</button>
         </div>
         <div id="takeover-status"></div>
       </div>
