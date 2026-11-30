@@ -1,0 +1,62 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Detect version change
+        id: version
+        shell: bash
+        run: |
+          VERSION=$(node -p "JSON.parse(require('fs').readFileSync('plugin.json','utf8')).version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          OLD=""
+          if git cat-file -e HEAD~1:plugin.json 2>/dev/null; then
+            OLD=$(git show HEAD~1:plugin.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
+          fi
+          echo "old=$OLD" >> "$GITHUB_OUTPUT"
+          if [ "$VERSION" != "$OLD" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.version.outputs.changed == 'true'
+        run: npm ci
+
+      - name: Type check
+        if: steps.version.outputs.changed == 'true'
+        run: npx tsc --noEmit
+
+      - name: Build plugin
+        if: steps.version.outputs.changed == 'true'
+        run: npm run build
+
+      - name: Publish release
+        if: steps.version.outputs.changed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: v${{ steps.version.outputs.version }}
+          files: dist/*.jsplugin.zip
+          generate_release_notes: true
