@@ -84,3 +84,23 @@ jobs:
           name: v${{ steps.version.outputs.version }}
           files: dist/*.jsplugin.zip
           generate_release_notes: true
+
+      # GitHub 社区插件发现只认 /releases/download/{tag}/{file}，latest 重定向会被判 invalidRelease。
+      # 发版后把根清单的 download_url 同步到本次 tag 的具体资产地址。
+      - name: Sync download_url to release tag
+        if: steps.version.outputs.changed == 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          node -e "
+            const fs = require('fs');
+            const p = JSON.parse(fs.readFileSync('plugin.json', 'utf8'));
+            p.download_url = 'https://github.com/${{ github.repository }}/releases/download/v' + p.version + '/mfplus.jsplugin.zip';
+            fs.writeFileSync('plugin.json', JSON.stringify(p, null, 2) + '\n');
+          "
+          if git diff --quiet plugin.json; then echo "download_url already in sync"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add plugin.json
+          git commit -m "chore: sync download_url for v${{ steps.version.outputs.version }} [skip ci]"
+          git push
