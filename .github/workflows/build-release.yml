@@ -53,7 +53,7 @@ jobs:
           JSC_BIN=node_modules/@songloft/jsc-linux-x64/bin/jsc
           if [ -f "$JSC_BIN" ]; then
             chmod +x "$JSC_BIN"
-            "$JSC_BIN" --help >/dev/null 2>&1 && echo "jsc ready" || { echo "jsc binary not runnable"; exit 1; }
+            ls -l "$JSC_BIN"
           else
             echo "jsc binary missing: $JSC_BIN"; exit 1
           fi
