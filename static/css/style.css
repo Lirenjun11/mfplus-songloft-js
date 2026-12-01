@@ -112,8 +112,8 @@ html { -webkit-text-size-adjust: 100%; }
 
 body {
   margin: 0;
-  font-family: 'Roboto', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
   background: var(--bg);
   color: var(--text);
   font-size: calc(14px * var(--ui-scale, 1));
@@ -164,11 +164,15 @@ body {
   font-family: inherit;
   opacity: .7;
   cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
   transition: background .15s, color .15s, opacity .15s;
 }
 .nav-tab .material-symbols-outlined {
   font-size: calc(22px * var(--ui-scale, 1));
 }
+/* 保留文字节点以便未来可展开，但当前始终收起，只显示图标 */
+.nav-label { display: none; }
 .nav-tab:hover { opacity: 1; background: var(--surface-high); color: var(--text); }
 .nav-tab.active {
   opacity: 1;
@@ -181,7 +185,7 @@ body {
 /* å…¨å®½é“ºå¼€ï¼ˆä¸Žå®¿ä¸»è‡ªå·±çš„é¡µé¢ä¸€è‡´ï¼‰ï¼›ä¸åšå±…ä¸­ç•™ç™½ï¼Œå¦åˆ™å®½å±ä¸¤ä¾§ä¼šç©ºå‡ºä¸€å¤§ç‰‡ */
 .content {
   width: 100%;
-  padding: 4px 24px 24px calc(64px + 24px);
+  padding: 4px 19.5px 24px calc(64px + 19.5px);
 }
 
 .tab-page { display: none; }
@@ -550,6 +554,45 @@ input[type="range"] { accent-color: var(--primary); }
 .data-table.plugins th:last-child,
 .data-table.plugins td:last-child { width: 200px; }
 
+/* 插件排序：平台名称左侧的上下箭头（调整插件优先级） */
+.plugin-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.plugin-name-text { flex: 1; min-width: 0; }
+.plugin-sort {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  margin-left: -4px;
+}
+.plugin-sort-btn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-sub);
+  font-family: inherit;
+  font-size: calc(13px * var(--ui-scale, 1));
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.plugin-sort-btn:hover:not(:disabled) { background: var(--surface-high); color: var(--primary); }
+.plugin-sort-btn:disabled { opacity: .25; cursor: default; }
+.plugin-sort-hint {
+  margin: 0 0 6px;
+  font-size: calc(12px * var(--ui-scale, 1));
+  color: var(--text-sub);
+}
+
 .song-cover {
   width: 42px;
   height: 42px;
@@ -660,7 +703,7 @@ input[type="range"] { accent-color: var(--primary); }
   position: sticky;
   top: 0;
   z-index: 90;
-  padding: 2px 0 16px;
+  padding: 0 0 13px;
   background: var(--bg);
 }
 /* æœç´¢åšæˆä¸€å¼ å¡ç‰‡ï¼šé“ºæ»¡å†…å®¹å®½åº¦ï¼Œå³ä¾§ä¸ä¼šç©ºå‡ºä¸€æˆªï¼Œä¹Ÿæ›´æœ‰ App æ„Ÿ */
@@ -726,8 +769,8 @@ input[type="range"] { accent-color: var(--primary); }
   counter-increment: hs;
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 7px 10px;
+  gap: 10.4px;
+  padding: 6.5px 7.8px;
   border-radius: 12px;
   border: none;
   background: transparent;
@@ -738,13 +781,13 @@ input[type="range"] { accent-color: var(--primary); }
   transition: background .16s ease;
 }
 .hot-song-item:hover { background: var(--surface-high); }
-/* åºå·ï¼šå‰ä¸‰åç”¨ä¸»è‰²ï¼Œå…¶ä½™æ¬¡çº§è‰² */
+/* 序号：前三名用主色，其余次级色 */
 .hot-song-item::before {
   content: counter(hs);
   flex: none;
   width: 22px;
   text-align: center;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(11.7px * var(--ui-scale, 1));
   font-weight: 700;
   color: var(--text-sub);
   font-variant-numeric: tabular-nums;
@@ -753,8 +796,8 @@ input[type="range"] { accent-color: var(--primary); }
 
 .hot-song-cover {
   flex: none;
-  width: 48px;
-  height: 48px;
+  width: 42px;
+  height: 42px;
   border-radius: 10px;
   object-fit: cover;
   background: var(--surface-highest);
@@ -764,14 +807,14 @@ input[type="range"] { accent-color: var(--primary); }
 /* å°é¢åŠ è½½å¤±è´¥æ—¶çš„å ä½è¦è·Ÿå°é¢åŒå°ºå¯¸ */
 .hot-song-item .song-cover-fallback {
   flex: none;
-  width: 48px;
-  height: 48px;
+  width: 42px;
+  height: 42px;
   border-radius: 10px;
-  font-size: calc(18px * var(--ui-scale, 1));
+  font-size: calc(16px * var(--ui-scale, 1));
 }
 .hot-song-info { flex: 1; min-width: 0; }
 .hot-song-title {
-  font-size: calc(13.5px * var(--ui-scale, 1));
+  font-size: calc(11.7px * var(--ui-scale, 1));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -779,7 +822,7 @@ input[type="range"] { accent-color: var(--primary); }
 }
 .hot-song-artist {
   margin-top: 1px;
-  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-size: calc(10.4px * var(--ui-scale, 1));
   color: var(--text-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -1697,7 +1740,7 @@ html[data-reduce-transparency="true"] .ly-bg { display: none; }
 .rank-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6.5px;
   overflow: visible;
   border: none;
   border-radius: 8px;
@@ -1732,15 +1775,15 @@ html[data-reduce-transparency="true"] .ly-bg { display: none; }
 .rank-card-body { padding: 0 3.2px; }
 .rank-card-body h3 {
   margin: 0;
-  font-size: calc(14.4px * var(--ui-scale, 1));
+  font-size: calc(11.7px * var(--ui-scale, 1));
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .rank-card-body p {
-  margin: 3.2px 0 0;
-  font-size: calc(12.8px * var(--ui-scale, 1));
+  margin: 2.6px 0 0;
+  font-size: calc(10.4px * var(--ui-scale, 1));
   color: var(--text);
   opacity: .5;
   white-space: nowrap;
@@ -1749,18 +1792,24 @@ html[data-reduce-transparency="true"] .ly-bg { display: none; }
 }
 .rank-card-body p:empty { display: none; }
 
-/* 排行榜 / 热门歌单页：对齐参考项目的 toplist / recommend-sheets
- * （无大卡片容器；平台标签栏贴底分隔线；网格 160px、间距 16px） */
+/* 排行榜 / 热门歌单页：严格对齐参考项目的 toplist / recommend-sheets。
+ * 参考项目 :root font-size=13px，0.75rem/1rem/1.1rem 实际为 9.75/13/14.3px，
+ * 这里按同样像素还原，避免顶部平台栏和分组标题过高、占地方。 */
 [data-page="rank"] .rank-tabs,
 [data-page="hotsheet"] .rank-tabs {
   display: flex;
   flex-wrap: nowrap;
-  gap: 4px;
+  gap: 3.25px;
   margin-bottom: 0;
-  padding: 12px 16px;
+  padding: 9.75px 13px;
   border-bottom: 1px solid var(--hairline);
   overflow-x: auto;
   scrollbar-width: none;
+  /* 平台标签栏吸顶：紧贴在全局搜索栏下方，不随页面滚走 */
+  position: sticky;
+  top: var(--search-bar-height, 56px);
+  z-index: 80;
+  background: var(--bg);
 }
 [data-page="rank"] .rank-tabs::-webkit-scrollbar,
 [data-page="hotsheet"] .rank-tabs::-webkit-scrollbar { display: none; }
@@ -1768,12 +1817,13 @@ html[data-reduce-transparency="true"] .ly-bg { display: none; }
 [data-page="hotsheet"] .rank-tab {
   flex: none;
   height: auto;
-  padding: 6.4px 16px;
+  padding: 5.2px 13px;
   border: none;
   border-radius: 999px;
   background: transparent;
   color: var(--text);
-  font-size: calc(13.6px * var(--ui-scale, 1));
+  font-size: calc(11.05px * var(--ui-scale, 1));
+  line-height: 1.2;
   white-space: nowrap;
   transition: background .2s, color .2s;
 }
@@ -1787,15 +1837,22 @@ html[data-reduce-transparency="true"] .ly-bg { display: none; }
 }
 [data-page="rank"] .rank-group-title,
 [data-page="hotsheet"] .rank-group-title {
-  margin: 8px 0 12px;
-  padding: 0 24px;
-  font-size: calc(17.6px * var(--ui-scale, 1));
+  margin: 19.5px 0 9.75px;
+  padding: 0 19.5px;
+  font-size: calc(14.3px * var(--ui-scale, 1));
   font-weight: 600;
+  line-height: 1.2;
 }
 [data-page="rank"] .rank-group-title:first-child,
-[data-page="hotsheet"] .rank-group-title:first-child { margin-top: 0; }
+[data-page="hotsheet"] .rank-group-title:first-child { margin-top: 13px; }
 [data-page="rank"] .rank-grid,
-[data-page="hotsheet"] .rank-grid { padding: 16px; }
+[data-page="hotsheet"] .rank-grid {
+  padding: 0 13px;
+  gap: 13px;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+}
+[data-page="rank"] #rank-list,
+[data-page="hotsheet"] #hs-list { padding-bottom: 13px; }
 
 /* 歌单/榜单详情：对齐 music_player_web 的 MusicSheetlikeView
  * （160px 大封面 + 标题 + 副标题 + 播放全部；顶部一条分隔线；返回键浮在左上角） */
@@ -2233,7 +2290,7 @@ html[data-reduce-transparency="true"] .modal-overlay {
 
 /* â”€â”€ 16. å“åº”å¼ â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
-@media (max-width: 900px) {
+@media (max-width: 750px) {
   .content { padding: 4px 16px 20px calc(64px + 16px); }
 }
 
@@ -2410,11 +2467,15 @@ html[data-reduce-transparency="true"] .modal-overlay {
 
   .rank-grid { grid-template-columns: repeat(2, 1fr); gap: 9.6px; }
   [data-page="rank"] .rank-grid,
-  [data-page="hotsheet"] .rank-grid { padding: 4px; }
+  [data-page="hotsheet"] .rank-grid { padding: 0 4px; gap: 7.8px; }
   [data-page="rank"] .rank-group-title,
-  [data-page="hotsheet"] .rank-group-title { padding: 0 12px; }
+  [data-page="hotsheet"] .rank-group-title { padding: 0 10px; margin: 12px 0 7px; }
+  [data-page="rank"] .rank-group-title:first-child,
+  [data-page="hotsheet"] .rank-group-title:first-child { margin-top: 8px; }
   [data-page="rank"] .rank-tabs,
   [data-page="hotsheet"] .rank-tabs { padding: 8px 12px; }
+  [data-page="rank"] #rank-list,
+  [data-page="hotsheet"] #hs-list { padding-bottom: 8px; }
 }
 
 /* çŸ®å±ï¼ˆçº¦ 5.0â€“5.5 å¯¸æ‰‹æœºæ¨ªå±/å°å±æœºï¼‰ï¼šå°é¢ä¸ŽæŽ§ä»¶ä¸€èµ·æ”¶ï¼Œç»™æ­Œè¯ç•™å‡ºå¯è§†è¡Œæ•° */
@@ -2477,6 +2538,46 @@ html[data-reduce-transparency="true"] .modal-overlay {
 html.embed .content { padding: 2px 16px 16px calc(64px + 16px); }
 html.embed .search-bar { top: 0; }
 
+/* ── 17.1 宽屏导航：>750px 时导航移到顶部搜索栏右侧 ──────────────────────
+ * 节点由 app.js 的 applyRailPlacement() 移入 #search-bar；这里只负责横排样式。
+ * ≤750px 时不加 nav-in-topbar，保持原来的左侧竖排导航。 */
+@media (min-width: 751px) {
+  body.nav-in-topbar .content { padding-left: 19.5px; }
+  html.embed body.nav-in-topbar .content { padding-left: 16px; }
+
+  body.nav-in-topbar .search-bar {
+    align-items: center;
+    gap: 12px;
+  }
+  /* 搜索框不再撑满整行，给右侧导航留位置 */
+  body.nav-in-topbar .home-search-box {
+    flex: 0 1 480px;
+    width: auto;
+  }
+  body.nav-in-topbar .side-rail {
+    position: static;
+    width: auto;
+    height: auto;
+    margin-left: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border-right: none;
+    border-bottom: none;
+    background: transparent;
+    overflow: visible;
+  }
+  body.nav-in-topbar .nav-tab {
+    width: 40px;
+    height: 32px;
+    border-radius: 10px;
+  }
+  body.nav-in-topbar .nav-tab .material-symbols-outlined {
+    font-size: calc(20px * var(--ui-scale, 1));
+  }
+}
+
 /* ── 18. 播放界面切换 ─────────────────────────────────────────────────────
  * 选「Songloft 播放器」时隐藏插件侧全部播放 UI，交给宿主播放条/播放器。 */
 /* 首屏加载期（/settings 未返回）先别显示插件播放条：host 模式用户会先看到
@@ -2505,10 +2606,11 @@ html.embed body.host-player-ui #hs-detail.msv-page {
  * 最近搜索 / 热门搜索 / 快捷统计 / 热门歌单 / 排行榜 / 我的歌单 / 快速搜索。
  * 配色继续走宿主 M3 令牌；仅四张快捷统计卡沿用参考项目的品牌渐变色。 */
 
-#home-content { padding-bottom: 4px; }
+/* 首页基准对齐 music_player_web：html font-size 13px（各区块字号按此 rem 换算） */
+#home-content { padding-bottom: 4px; font-size: calc(13px * var(--ui-scale, 1)); }
 #home-collection-detail { padding-bottom: 4px; }
 
-.page-section { margin-bottom: 32px; }
+.page-section { margin-bottom: 26px; }
 .page-section:last-child { margin-bottom: 8px; }
 
 .section-header {
@@ -2516,23 +2618,23 @@ html.embed body.host-player-ui #hs-detail.msv-page {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 13px;
 }
 .section-header h3 {
   margin: 0;
-  font-size: calc(17.6px * var(--ui-scale, 1));
+  font-size: calc(14.3px * var(--ui-scale, 1));
   font-weight: 600;
   color: var(--text);
 }
 .section-link {
   flex: none;
-  padding: 4.8px 14.4px;
+  padding: 3.9px 11.7px;
   border: none;
   border-radius: 14px;
   background: transparent;
   color: var(--text-sub);
   font-family: inherit;
-  font-size: calc(13.1px * var(--ui-scale, 1));
+  font-size: calc(10.66px * var(--ui-scale, 1));
   cursor: pointer;
   transition: background .15s, color .15s;
 }
@@ -2542,15 +2644,15 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 .hero-section {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 16px;
-  margin-bottom: 32px;
+  gap: 13px;
+  margin-bottom: 26px;
 }
 .hero-item {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6.4px;
-  padding: 17.6px 19.2px;
+  gap: 5.2px;
+  padding: 14.3px 15.6px;
   border: none;
   border-radius: 14px;
   color: #fff;
@@ -2562,15 +2664,15 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 .hero-item:hover { transform: translateY(-2px); opacity: .92; }
 .hero-item:active { transform: none; }
 .hero-item .material-symbols-outlined {
-  font-size: calc(22px * var(--ui-scale, 1));
+  font-size: calc(18px * var(--ui-scale, 1));
   opacity: .9;
 }
 .hero-item-label {
-  font-size: calc(12.8px * var(--ui-scale, 1));
+  font-size: calc(10.4px * var(--ui-scale, 1));
   opacity: .85;
 }
 .hero-item-value {
-  font-size: calc(22.4px * var(--ui-scale, 1));
+  font-size: calc(18.2px * var(--ui-scale, 1));
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -2583,9 +2685,9 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 /* 横向滚动卡片行 */
 .h-scroll {
   display: flex;
-  gap: 16px;
+  gap: 13px;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding-bottom: 5.2px;
   scrollbar-width: none;
 }
 .h-scroll::-webkit-scrollbar { display: none; }
@@ -2596,16 +2698,16 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 .search-history-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6.5px;
 }
 .search-tag {
-  padding: 4.8px 12.8px;
+  padding: 3.9px 10.4px;
   border: none;
   border-radius: 14px;
   background: var(--surface-high);
   color: var(--text);
   font-family: inherit;
-  font-size: calc(13.6px * var(--ui-scale, 1));
+  font-size: calc(11.05px * var(--ui-scale, 1));
   cursor: pointer;
   transition: background .15s, color .15s;
 }
@@ -2616,35 +2718,35 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 .hot-subline {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 12.8px;
+  gap: 6.5px;
+  margin: 0 0 10.4px;
 }
 .hot-source-tag {
-  padding: 2.4px 9.6px;
+  padding: 1.95px 7.8px;
   border: none;
   border-radius: 8px;
   background: var(--primary-container);
   color: var(--on-primary-container);
   font-family: inherit;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(9.75px * var(--ui-scale, 1));
   cursor: pointer;
   transition: opacity .15s;
 }
 .hot-source-tag:hover { opacity: .85; }
-.hot-subline-hint { font-size: calc(12px * var(--ui-scale, 1)); color: var(--text-sub); opacity: .7; }
+.hot-subline-hint { font-size: calc(9.75px * var(--ui-scale, 1)); color: var(--text-sub); opacity: .7; }
 
 .hot-keyword-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6.5px;
 }
 .hot-keyword-card {
   display: flex;
   align-items: center;
-  gap: 9.6px;
+  gap: 7.8px;
   flex: 0 0 190px;
   min-width: 0;
-  padding: 8px 10.4px;
+  padding: 6.5px 8.45px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: transparent;
@@ -2665,7 +2767,7 @@ html.embed body.host-player-ui #hs-detail.msv-page {
   border-radius: 50%;
   background: var(--surface-highest);
   color: var(--text-sub);
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(9.75px * var(--ui-scale, 1));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -2673,20 +2775,20 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 .hot-keyword {
   flex: 1;
   min-width: 0;
-  font-size: calc(14.4px * var(--ui-scale, 1));
+  font-size: calc(11.7px * var(--ui-scale, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .hot-icon {
   flex: none;
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(11.7px * var(--ui-scale, 1));
   color: var(--text-sub);
   opacity: .65;
 }
 .hot-empty {
-  padding: 10px 2px;
-  font-size: calc(13px * var(--ui-scale, 1));
+  padding: 13px 6.5px;
+  font-size: calc(11.05px * var(--ui-scale, 1));
   color: var(--text-sub);
   opacity: .7;
 }
@@ -2695,14 +2797,14 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 .quick-search {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 12.8px;
+  gap: 10.4px;
 }
 .quick-search-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 24px 16px;
+  gap: 6.5px;
+  padding: 19.5px 13px;
   border: none;
   border-radius: 12px;
   background: var(--surface-high);
@@ -2714,11 +2816,11 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 .quick-search-item:hover { background: var(--surface-highest); transform: translateY(-2px); }
 .quick-search-item:active { transform: none; }
 .quick-search-item .material-symbols-outlined {
-  font-size: calc(28px * var(--ui-scale, 1));
+  font-size: calc(22px * var(--ui-scale, 1));
   color: var(--primary);
 }
 .quick-search-item span:not(.material-symbols-outlined) {
-  font-size: calc(14.4px * var(--ui-scale, 1));
+  font-size: calc(11.7px * var(--ui-scale, 1));
 }
 
 /* 歌单详情 / 本地音乐 */
@@ -2735,8 +2837,8 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 .home-song-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 7px 10px;
+  gap: 10.4px;
+  padding: 6.5px 7.8px;
   border-radius: 12px;
   cursor: pointer;
   transition: background .15s;
@@ -2745,8 +2847,8 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 .home-song-cover,
 .home-song-cover-fallback {
   flex: none;
-  width: 46px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
   border-radius: 10px;
   object-fit: cover;
   background: var(--surface-highest);
@@ -2756,19 +2858,19 @@ html.embed body.host-player-ui #hs-detail.msv-page {
   align-items: center;
   justify-content: center;
   color: var(--text-sub);
-  font-size: calc(18px * var(--ui-scale, 1));
+  font-size: calc(16px * var(--ui-scale, 1));
 }
 .home-song-info { flex: 1; min-width: 0; }
 .home-song-title {
-  font-size: calc(13.5px * var(--ui-scale, 1));
+  font-size: calc(11.7px * var(--ui-scale, 1));
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .home-song-sub {
-  margin-top: 2px;
-  font-size: calc(12px * var(--ui-scale, 1));
+  margin-top: 1.95px;
+  font-size: calc(10.4px * var(--ui-scale, 1));
   color: var(--text-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -2819,7 +2921,7 @@ html.embed body.host-player-ui #hs-detail.msv-page {
   width: 100%;
   max-width: 480px;
   min-width: 160px;
-  padding: 7.2px 16px;
+  padding: 5.85px 13px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: var(--surface-high);
@@ -2832,13 +2934,14 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 .home-search-box input {
   flex: 1;
   min-width: 0;
-  height: 22px;
+  height: 15.6px;
   padding: 0;
   border: none;
   background: transparent;
   color: var(--text);
   font-family: inherit;
-  font-size: calc(16px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-scale, 1));
+  line-height: 1.2;
   outline: none;
 }
 .home-search-box input::placeholder { color: var(--text-sub); opacity: .7; }
@@ -2858,7 +2961,7 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 }
 .home-search-submit:hover { opacity: 1; color: var(--text); }
 .home-search-submit .material-symbols-outlined {
-  font-size: calc(20px * var(--ui-scale, 1));
+  font-size: calc(16px * var(--ui-scale, 1));
 }
 
 /* 搜索页顶部：返回 + 类型标签 */
@@ -3226,7 +3329,7 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 .music-sheetlike-item {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6.5px;
   min-width: 0;
   cursor: pointer;
   transition: transform .2s;
@@ -3253,15 +3356,15 @@ html.embed body.host-player-ui #hs-detail.msv-page {
 }
 .music-sheetlike-info { padding: 0 2px; }
 .music-sheetlike-title {
-  font-size: calc(13.5px * var(--ui-scale, 1));
+  font-size: calc(11.7px * var(--ui-scale, 1));
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .music-sheetlike-desc {
-  margin-top: 3px;
-  font-size: calc(12px * var(--ui-scale, 1));
+  margin-top: 2.6px;
+  font-size: calc(10.4px * var(--ui-scale, 1));
   color: var(--text-sub);
   white-space: nowrap;
   overflow: hidden;

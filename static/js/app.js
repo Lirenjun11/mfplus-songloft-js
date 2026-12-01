@@ -111,18 +111,30 @@
   // --- 顶部导航标签切换 ---
   var navTabs = document.querySelectorAll('.nav-tab');
   var tabPages = document.querySelectorAll('.tab-page');
-  function switchTab(name) {
+
+  function getActiveTab() {
+    var active = document.querySelector('.nav-tab.active');
+    return active ? active.getAttribute('data-tab') : 'home';
+  }
+
+  // 只切换 tab 的激活态，不做详情/搜索清理，供“返回上一页”精确还原视图用
+  function applyTab(name) {
     navTabs.forEach(function (t) { t.classList.toggle('active', t.getAttribute('data-tab') === name); });
     tabPages.forEach(function (p) {
       p.classList.toggle('active', p.getAttribute('data-page') === name);
     });
+  }
+
+  function switchTab(name) {
+    applyTab(name);
     if (name !== 'home') hideSearchPage();
     if (name === 'rank') loadRankLists();
     if (name === 'hotsheet') loadHotSheetLists();
     if (name === 'thirdparty') switchToTpTab();
     if (name === 'home') {
-      hideRankDetail();
-      hideHotSheetDetail();
+      // 直接点导航回首页时，详情/搜索都是“丢弃”而不是“返回上一页”
+      hideRankDetail(true);
+      hideHotSheetDetail(true);
       homeShowMain();
       hideSearchPage();
       searchState.end = true;
@@ -134,6 +146,33 @@
       switchTab(tab.getAttribute('data-tab'));
     });
   });
+
+  // 宽屏（>750px）时把左侧导航移到顶部搜索栏右侧，窄屏保持左侧竖排。
+  // 注意：跨断点时会真正移动节点（而非仅 CSS 定位），这样导航和搜索栏能在同一行
+  // 且一起吸顶；navTabs 是 NodeList，移动节点不会丢失已绑定的事件。
+  var sideRailEl = document.querySelector('.side-rail');
+  var contentRootEl = document.querySelector('.content');
+  var wideRailQuery = window.matchMedia('(min-width: 751px)');
+  function applyRailPlacement() {
+    if (!sideRailEl || !contentRootEl) return;
+    var searchBarEl = document.getElementById('search-bar');
+    if (wideRailQuery.matches) {
+      if (searchBarEl && sideRailEl.parentNode !== searchBarEl) searchBarEl.appendChild(sideRailEl);
+      document.body.classList.add('nav-in-topbar');
+    } else {
+      if (sideRailEl.parentNode !== document.body) document.body.insertBefore(sideRailEl, contentRootEl);
+      document.body.classList.remove('nav-in-topbar');
+    }
+    // 导航移入/移出会改变搜索栏内容高度，重新同步吸顶偏移
+    if (typeof syncSearchBarHeight === 'function') syncSearchBarHeight();
+  }
+  applyRailPlacement();
+  if (wideRailQuery.addEventListener) {
+    wideRailQuery.addEventListener('change', applyRailPlacement);
+  } else if (wideRailQuery.addListener) {
+    wideRailQuery.addListener(applyRailPlacement);
+  }
+
   // 跳转到设置页
   window.goToSettings = function () {
     switchTab('settings');
@@ -157,40 +196,56 @@
       var plugins = data.plugins || [];
       window._allPlugins = plugins;
       updateNoPluginTip(plugins);
-      if (plugins.length === 0) {
-        pluginListEl.innerHTML = '<div class="empty-state">暂无已安装的 MusicFree 插件，点击右上角「添加插件」安装。</div>';
-        return;
-      }
-      var html = '<div class="table-wrap"><table class="data-table plugins"><thead><tr><th>平台名称</th><th>版本</th><th>功能</th><th>状态</th><th></th></tr></thead><tbody>';
-      plugins.forEach(function (p) {
-        var caps = p.capabilities || {};
-        var features = [];
-        if (caps.search) features.push('搜索');
-        if (caps.getMediaSource) features.push('播放');
-        if (caps.getLyric) features.push('歌词');
-        if (caps.importMusicSheet) features.push('歌单导入');
-        var featStr = features.join(', ') || '无';
-        var enabled = p.enabled !== false;
-        var safeUrl = escapeHtml(p.url);
-        var toggle = '<label class="switch" title="' + (enabled ? '已启用' : '已停用') + '">' +
-          '<input type="checkbox" ' + (enabled ? 'checked' : '') +
-          ' onchange="togglePlugin(\'' + safeUrl + '\', this.checked)" />' +
-          '<span class="switch-slider"></span></label>';
-        html += '<tr class="' + (enabled ? '' : 'row-disabled') + '">' +
-          '<td><div class="cell-title">' + escapeHtml(p.platform) + '</div>' +
-            '<div class="cell-sub">v' + escapeHtml(p.version) + ' · ' + featStr + ' · ' + (enabled ? '已启用' : '已停用') + '</div></td>' +
-          '<td>' + escapeHtml(p.version) + '</td>' +
-          '<td>' + featStr + '</td>' +
-          '<td>' + toggle + '</td>' +
-          '<td class="col-op">' +
-            (p.srcUrl ? '<button class="btn btn-small" onclick="updatePlugin(\'' + safeUrl + '\')" style="margin-right:4px">更新</button>' : '') +
-            '<button class="btn btn-small btn-primary" onclick="openVarsModal(\'' + safeUrl + '\',\'' + escapeHtml(p.platform) + '\')" style="margin-right:4px">变量</button>' +
-            '<button class="btn btn-small btn-danger" onclick="removePlugin(\'' + safeUrl + '\')">卸载</button>' +
-          '</td></tr>';
-      });
-      html += '</tbody></table></div>';
-      pluginListEl.innerHTML = html;
+      renderPluginTable(plugins);
     });
+  }
+
+  function renderPluginTable(plugins) {
+    if (!plugins || plugins.length === 0) {
+      pluginListEl.innerHTML = '<div class="empty-state">暂无已安装的 MusicFree 插件，点击右上角「添加插件」安装。</div>';
+      return;
+    }
+    var total = plugins.length;
+    var html = '<div class="table-wrap"><table class="data-table plugins"><thead><tr><th>平台名称</th><th>版本</th><th>功能</th><th>状态</th><th></th></tr></thead><tbody>';
+    plugins.forEach(function (p, idx) {
+      var caps = p.capabilities || {};
+      var features = [];
+      if (caps.search) features.push('搜索');
+      if (caps.getMediaSource) features.push('播放');
+      if (caps.getLyric) features.push('歌词');
+      if (caps.importMusicSheet) features.push('歌单导入');
+      var featStr = features.join(', ') || '无';
+      var enabled = p.enabled !== false;
+      var safeUrl = escapeHtml(p.url);
+      var toggle = '<label class="switch" title="' + (enabled ? '已启用' : '已停用') + '">' +
+        '<input type="checkbox" ' + (enabled ? 'checked' : '') +
+        ' onchange="togglePlugin(\'' + safeUrl + '\', this.checked)" />' +
+        '<span class="switch-slider"></span></label>';
+      // 排序按钮：调整插件优先级（影响搜索音源、平台标签、排行榜的先后顺序）
+      // 用普通字符箭头而不是图标字体：插件排序按钮很小，字体缺失时也不会撑破布局
+      var sortHtml = '<div class="plugin-sort">' +
+        '<button type="button" class="plugin-sort-btn" title="上移"' + (idx === 0 ? ' disabled' : '') +
+          ' onclick="movePlugin(\'' + safeUrl + '\',-1)">↑</button>' +
+        '<button type="button" class="plugin-sort-btn" title="下移"' + (idx === total - 1 ? ' disabled' : '') +
+          ' onclick="movePlugin(\'' + safeUrl + '\',1)">↓</button>' +
+        '</div>';
+      html += '<tr class="' + (enabled ? '' : 'row-disabled') + '">' +
+        '<td><div class="plugin-name-cell">' + sortHtml +
+          '<div class="plugin-name-text">' +
+            '<div class="cell-title">' + escapeHtml(p.platform) + '</div>' +
+            '<div class="cell-sub">v' + escapeHtml(p.version) + ' · ' + featStr + ' · ' + (enabled ? '已启用' : '已停用') + '</div>' +
+          '</div></div></td>' +
+        '<td>' + escapeHtml(p.version) + '</td>' +
+        '<td>' + featStr + '</td>' +
+        '<td>' + toggle + '</td>' +
+        '<td class="col-op">' +
+          (p.srcUrl ? '<button class="btn btn-small" onclick="updatePlugin(\'' + safeUrl + '\')" style="margin-right:4px">更新</button>' : '') +
+          '<button class="btn btn-small btn-primary" onclick="openVarsModal(\'' + safeUrl + '\',\'' + escapeHtml(p.platform) + '\')" style="margin-right:4px">变量</button>' +
+          '<button class="btn btn-small btn-danger" onclick="removePlugin(\'' + safeUrl + '\')">卸载</button>' +
+        '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    pluginListEl.innerHTML = html;
   }
   loadPluginList();
 
@@ -236,6 +291,44 @@
       }
       loadPluginList();
     });
+  };
+
+  // 串行保存插件顺序：保存期间再次点击只标记 dirty，等上一次完成后再提交最新顺序，
+  // 既不会丢点击，也不会让请求乱序覆盖。
+  var pluginSortSaving = false;
+  var pluginSortDirty = false;
+  function persistPluginOrder() {
+    if (pluginSortSaving) { pluginSortDirty = true; return; }
+    pluginSortSaving = true;
+    pluginSortDirty = false;
+    var urls = (window._allPlugins || []).map(function (p) { return p.url; });
+    ajax('PUT', '/plugins/order', { urls: urls }, function (err, data) {
+      pluginSortSaving = false;
+      if (err || !data || !data.success) {
+        showToast('排序保存失败', true);
+        loadPluginList();
+        return;
+      }
+      if (pluginSortDirty) persistPluginOrder();
+    });
+  }
+
+  // 上移 / 下移：先本地重排立即反馈，再持久化；失败时重新拉取还原
+  window.movePlugin = function (url, delta) {
+    var plugins = (window._allPlugins || []).slice();
+    var idx = -1;
+    for (var i = 0; i < plugins.length; i++) {
+      if (plugins[i].url === url) { idx = i; break; }
+    }
+    if (idx < 0) return;
+    var target = idx + delta;
+    if (target < 0 || target >= plugins.length) return;
+    var tmp = plugins[idx];
+    plugins[idx] = plugins[target];
+    plugins[target] = tmp;
+    window._allPlugins = plugins;
+    renderPluginTable(plugins);
+    persistPluginOrder();
   };
 
   window.updatePlugin = function (url) {
@@ -453,6 +546,8 @@
     document.documentElement.style.setProperty('--ui-scale', String(s));
     if (uiScaleRange) uiScaleRange.value = String(s);
     if (uiScaleValue) uiScaleValue.textContent = Math.round(s * 100) + '%';
+    // 字号变化会改变搜索栏高度，重新同步吸顶偏移
+    if (typeof syncSearchBarHeight === 'function') syncSearchBarHeight();
   }
 
   function loadSettings() {
@@ -873,9 +968,13 @@
   };
 
   searchBackBtn.addEventListener('click', function () {
+    // 与参考项目 navigate(-1) 一致：从哪个 tab 发起搜索，返回就回到哪个 tab
+    var origin = searchOriginTab;
+    searchOriginTab = null;
     homeShowMain();
     hideSearchPage();
     searchState.end = true;
+    if (origin && origin !== 'home') switchTab(origin);
   });
 
   // ===== 首页（参考 music_player_web 首页布局） =====
@@ -1421,6 +1520,13 @@
       searchState.query = '';
       renderSearchTypeTabs();
       renderSearchQueryLine();
+      var homePageEl = document.querySelector('.tab-page[data-page="home"]');
+      if (homePageEl && !homePageEl.classList.contains('active')) {
+        searchOriginTab = getActiveTab();
+        switchTab('home');
+      } else {
+        searchOriginTab = 'home';
+      }
       homeHideMain();
       showSearchPage();
       if (searchSourceTabs) searchSourceTabs.innerHTML = '';
@@ -1449,8 +1555,19 @@
   var searchTypeTabs = document.getElementById('search-type-tabs');
   var searchQueryLine = document.getElementById('search-query-line');
 
+  // 平台标签栏吸顶时需要让出搜索栏的实际高度（随字号缩放 / 断点变化）
+  function syncSearchBarHeight() {
+    var sb = document.getElementById('search-bar');
+    if (!sb) return;
+    document.documentElement.style.setProperty('--search-bar-height', Math.round(sb.getBoundingClientRect().height) + 'px');
+  }
+  window.addEventListener('resize', syncSearchBarHeight);
+  syncSearchBarHeight();
+
   var lastResults = [];
   var searchState = { query: '', platform: '', type: 'music', page: 1, loading: false, end: true, requestId: 0, quickType: '' };
+  // 记录是从哪个 tab 发起搜索的，返回时回到上一页（参考项目的 navigate(-1)）
+  var searchOriginTab = null;
   var searchSelectionMode = false;
   var searchSelected = {};
   var LOCAL_SEARCH_PLATFORM = '__local__';
@@ -2137,6 +2254,17 @@
     searchState.type = typeOverride || searchState.quickType || searchState.type || 'music';
     searchState.quickType = '';
     renderSearchTypeTabs();
+
+    // 搜索页挂在首页 tab 内：从排行榜 / 热门歌单等页面发起搜索时先切回首页，
+    // 保证搜索结果可见（顶部搜索栏本身在所有 tab 都固定显示）。
+    // 同时记住来源 tab，返回时回到上一页。
+    var homePageEl = document.querySelector('.tab-page[data-page="home"]');
+    if (homePageEl && !homePageEl.classList.contains('active')) {
+      searchOriginTab = getActiveTab();
+      switchTab('home');
+    } else {
+      searchOriginTab = 'home';
+    }
 
     homeHideMain();
     showSearchPage();
@@ -3572,6 +3700,8 @@
   var rankDetailSongs = document.getElementById('rank-detail-songs');
   var allRankGroups = [];
   var currentRankPlatform = '';
+  // 详情是从哪个 tab 打开的（home / rank），返回时据此回到上一页
+  var rankDetailOrigin = null;
 
   function renderRankGroups(platform) {
     var filtered = platform ? allRankGroups.filter(function (g) { return g.platform === platform; }) : allRankGroups;
@@ -3685,10 +3815,13 @@
   }
 
   window.openTopList = function (el) {
-    // 首页的排行榜卡片也会调用这里：先切到排行榜页，否则详情会渲染在隐藏页里
+    // 首页的排行榜卡片也会调用这里：先切到排行榜页，否则详情会渲染在隐藏页里。
+    // 记录来源 tab，返回时回到上一页（参考项目的 navigate(-1)）。
     var rankPageEl = document.querySelector('.tab-page[data-page="rank"]');
     var alreadyOnRank = !!(rankPageEl && rankPageEl.classList.contains('active'));
+    var rankFromTab = alreadyOnRank ? 'rank' : getActiveTab();
     if (!alreadyOnRank) switchTab('rank');
+    rankDetailOrigin = rankFromTab;
 
     _rankCtx.platform = el.getAttribute('data-platform');
     _rankCtx.id = el.getAttribute('data-id');
@@ -4102,14 +4235,20 @@
     resolveAndPlay(item, defaultQuality);
   };
 
-  function hideRankDetail() {
+  // skipNav=true 表示由导航/切页触发的清理，不执行“返回上一页”
+  function hideRankDetail(skipNav) {
     rankDetailEl.style.display = 'none';
     rankListEl.style.display = '';
     var pageEl = document.querySelector('.tab-page[data-page="rank"]');
     if (pageEl) pageEl.classList.remove('detail-open');
+    var origin = rankDetailOrigin;
+    rankDetailOrigin = null;
+    if (!skipNav && origin && origin !== 'rank') switchTab(origin);
   }
 
-  document.getElementById('rank-back-btn').addEventListener('click', hideRankDetail);
+  document.getElementById('rank-back-btn').addEventListener('click', function () {
+    hideRankDetail(false);
+  });
 
   // --- 热门歌单（与排行榜逻辑一致：一次性获取所有启用插件的歌单，按平台tab切换） ---
   var hsListEl = document.getElementById('hs-list');
@@ -4119,6 +4258,9 @@
   var hsDetailSongs = document.getElementById('hs-detail-songs');
   var allHsGroups = [];
   var currentHsPlatform = '';
+  // 详情来源：home / hotsheet / home-search（搜索结果页打开）
+  var hsDetailOrigin = null;
+  var hsDetailOriginSearching = false;
   var hsCtx = { platform: '', id: '', page: 1, isEnd: false, loading: false };
 
   function renderHsGroups(platform) {
@@ -4207,7 +4349,12 @@
     // 已在“热门歌单”页时不再切换，否则会重载列表并覆盖详情（原 50ms 延时即为规避此问题）
     var hsPageEl = document.querySelector('.tab-page[data-page="hotsheet"]');
     var alreadyOnHs = !!(hsPageEl && hsPageEl.classList.contains('active'));
+    // 记录来源：首页主内容 / 搜索结果页 / 热门歌单列表（须在 switchTab 前读取 searching）
+    var hsFromTab = alreadyOnHs ? 'hotsheet' : getActiveTab();
+    var hsFromSearching = !alreadyOnHs && document.body.classList.contains('searching');
     if (!alreadyOnHs) switchTab('hotsheet');
+    hsDetailOrigin = hsFromTab;
+    hsDetailOriginSearching = hsFromSearching;
 
     var openHsDetail = function () {
       hsCtx.platform = el.getAttribute('data-platform');
@@ -4569,16 +4716,33 @@
     }
   }
 
-  function hideHotSheetDetail() {
+  // skipNav=true 表示由导航/切页触发的清理，不执行“返回上一页”
+  function hideHotSheetDetail(skipNav) {
     hsDetailEl.style.display = 'none';
     hsListEl.style.display = '';
     var pageEl = document.querySelector('.tab-page[data-page="hotsheet"]');
     if (pageEl) pageEl.classList.remove('detail-open');
     var batchBtn = document.getElementById('hs-batch-import-btn');
     if (batchBtn) batchBtn.style.display = 'none';
+
+    var origin = hsDetailOrigin;
+    var searching = hsDetailOriginSearching;
+    hsDetailOrigin = null;
+    hsDetailOriginSearching = false;
+    if (skipNav || !origin || origin === 'hotsheet') return;
+    if (origin === 'home' && searching) {
+      // 搜索结果页打开的：回到首页 tab 并恢复搜索结果，而不是首页主内容
+      applyTab('home');
+      homeHideMain();
+      showSearchPage();
+    } else {
+      switchTab(origin);
+    }
   }
 
-  document.getElementById('hs-back-btn').addEventListener('click', hideHotSheetDetail);
+  document.getElementById('hs-back-btn').addEventListener('click', function () {
+    hideHotSheetDetail(false);
+  });
 
   // --- 用户变量编辑 ---
   var editingVarsUrl = '';

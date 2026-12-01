@@ -627,6 +627,39 @@ router.put('/plugins', async (req) => {
   }
 });
 
+// 调整插件顺序：Map 的插入顺序决定搜索结果、平台标签、排行榜等处的排列，
+// 重排后写回 storage，重启后顺序保持不变。
+router.put('/plugins/order', async (req) => {
+  try {
+    const body = await parseBody(req);
+    const urls = body.urls;
+    if (!Array.isArray(urls)) {
+      return jsonResponse({ error: 'urls is required' }, 400);
+    }
+
+    const ordered: Array<[string, MusicFreePlugin]> = [];
+    const seen = new Set<string>();
+    for (const raw of urls) {
+      const url = String(raw);
+      if (seen.has(url) || !installedPlugins.has(url)) continue;
+      seen.add(url);
+      ordered.push([url, installedPlugins.get(url)!]);
+    }
+    // 未提交的已安装插件追加到末尾，避免因为前端数据过期而丢失
+    for (const entry of installedPlugins) {
+      if (!seen.has(entry[0])) ordered.push(entry);
+    }
+
+    installedPlugins.clear();
+    for (const [url, plugin] of ordered) installedPlugins.set(url, plugin);
+    await savePlugins();
+
+    return jsonResponse({ success: true });
+  } catch (error) {
+    return jsonResponse({ error: String(error) }, 500);
+  }
+});
+
 // 更新插件
 router.put('/plugins/update', async (req) => {
   try {

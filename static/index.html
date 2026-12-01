@@ -26,16 +26,26 @@
 </head>
 
 <body>
-  <!-- 左侧图标导航（参考 music_player_web 收起态侧栏：只显示图标，不展开） -->
+  <!-- 左侧导航（对齐 music_player_web 的 220px 侧栏：图标 + 文字；窄屏收起为图标） -->
   <nav class="side-rail" aria-label="主导航">
-    <button class="nav-tab active" data-tab="home" title="首页"><span class="material-symbols-outlined">home</span></button>
-    <button class="nav-tab" data-tab="rank" title="排行榜"><span class="material-symbols-outlined">leaderboard</span></button>
-    <button class="nav-tab" data-tab="hotsheet" title="热门歌单"><span class="material-symbols-outlined">library_music</span></button>
-    <button class="nav-tab" data-tab="thirdparty" title="三方歌单"><span class="material-symbols-outlined">playlist_add</span></button>
-    <button class="nav-tab" data-tab="settings" title="设置"><span class="material-symbols-outlined">settings</span></button>
+    <button class="nav-tab active" data-tab="home" title="首页"><span class="material-symbols-outlined">home</span><span class="nav-label">首页</span></button>
+    <button class="nav-tab" data-tab="rank" title="排行榜"><span class="material-symbols-outlined">leaderboard</span><span class="nav-label">排行榜</span></button>
+    <button class="nav-tab" data-tab="hotsheet" title="热门歌单"><span class="material-symbols-outlined">library_music</span><span class="nav-label">热门歌单</span></button>
+    <button class="nav-tab" data-tab="thirdparty" title="三方歌单"><span class="material-symbols-outlined">playlist_add</span><span class="nav-label">三方歌单</span></button>
+    <button class="nav-tab" data-tab="settings" title="设置"><span class="material-symbols-outlined">settings</span><span class="nav-label">设置</span></button>
   </nav>
 
   <div class="content">
+    <!-- 顶部搜索栏：与参考项目一致，固定在所有 tab 页顶部 -->
+    <div id="search-bar" class="search-bar">
+      <div class="home-search-box">
+        <input id="search-keyword" type="text" placeholder="搜索音乐..." maxlength="50" />
+        <button id="search-btn" class="home-search-submit" type="button" title="搜索">
+          <span class="material-symbols-outlined">search</span>
+        </button>
+      </div>
+    </div>
+
     <!-- 首页：搜索音乐 + 音乐列表 -->
     <section class="tab-page active" data-page="home">
       <div id="no-plugin-tip" class="card tip-card" style="display:none">
@@ -45,14 +55,6 @@
           <div class="tip-desc">请先到「设置」页面安装 MusicFree 插件，才能搜索和播放音乐。</div>
         </div>
         <button class="btn btn-primary btn-small" onclick="goToSettings()">前往设置</button>
-      </div>
-      <div id="search-bar" class="search-bar">
-        <div class="home-search-box">
-          <input id="search-keyword" type="text" placeholder="搜索音乐..." maxlength="50" />
-          <button id="search-btn" class="home-search-submit" type="button" title="搜索">
-            <span class="material-symbols-outlined">search</span>
-          </button>
-        </div>
       </div>
 
       <!-- ===== 首页内容（参考 music_player_web 首页布局） ===== -->
@@ -378,6 +380,7 @@
             <button class="btn btn-small" onclick="openSubModalAndUpdate()">全部更新</button>
           </div>
         </div>
+        <p class="plugin-sort-hint">用平台名称左侧的 ↑ ↓ 调整顺序，排在前面的插件会优先出现在搜索音源、平台标签和排行榜中。</p>
         <div id="plugin-list" style="margin-top:10px">加载中...</div>
       </div>
 
