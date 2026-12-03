@@ -1,6 +1,6 @@
 {
   "name": "@songloft/mfplus",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "private": true,
   "description": "mfplus - Songloft adapter for MusicFree-format source plugins",
   "scripts": {

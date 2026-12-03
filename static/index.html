@@ -12,6 +12,10 @@
     (function () {
       try {
         var de = document.documentElement;
+        // 移动端标识：窄屏使用新的「发现页」布局（PC 端保持原首页）
+        if (window.matchMedia && window.matchMedia('(max-width: 750px)').matches) {
+          de.classList.add('mobile-view');
+        }
         // 播放条显隐要等 /settings 返回后才确定；先隐藏插件播放条，
         // 避免首屏在 host 模式下先闪出插件播放器（设置读到后再按模式决定）。
         de.classList.add('player-ui-pending');
@@ -59,6 +63,71 @@
 
       <!-- ===== 首页内容（参考 music_player_web 首页布局） ===== -->
       <div id="home-content">
+        <!-- ===== 移动端发现页（复刻 musicplayerios 发现页；仅窄屏显示，PC 端隐藏） ===== -->
+        <div id="mobile-discover" class="md-page">
+          <div class="md-header">
+            <div class="md-header-left">
+              <div class="md-title">发现</div>
+              <div class="md-greeting" id="md-greeting"></div>
+            </div>
+            <div class="md-header-actions">
+              <button class="md-platform-chip" id="md-platform-chip" type="button" onclick="mdTogglePlatformMenu(event)">
+                <span class="md-platform-dot"></span>
+                <span class="md-platform-name" id="md-platform-name">音乐源</span>
+                <span class="material-symbols-outlined md-platform-arrow">expand_more</span>
+              </button>
+              <button class="md-settings-btn" type="button" title="设置" onclick="mdOpenSettings()">
+                <span class="material-symbols-outlined">settings</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 搜索入口：位于「发现」标题下方，点击进入搜索页 -->
+          <button class="md-search-entry" type="button" onclick="mdOpenSearch()">
+            <span class="material-symbols-outlined">search</span>
+            <span class="md-search-placeholder">搜索歌曲、歌手、专辑</span>
+          </button>
+
+          <!-- 四个快捷入口：每日推荐 / 私人电台 / 猜你喜欢 / 歌单广场 -->
+          <div class="md-quick">
+            <button class="md-quick-item" type="button" onclick="mdOpenDaily()">
+              <span class="md-quick-icon"><span class="material-symbols-outlined">card_giftcard</span></span>
+              <span class="md-quick-label">每日推荐</span>
+            </button>
+            <button class="md-quick-item" type="button" onclick="mdStartRadio()">
+              <span class="md-quick-icon"><span class="material-symbols-outlined">graphic_eq</span></span>
+              <span class="md-quick-label">私人电台</span>
+            </button>
+            <button class="md-quick-item" type="button" onclick="mdOpenGuess()">
+              <span class="md-quick-icon"><span class="material-symbols-outlined">favorite</span></span>
+              <span class="md-quick-label">猜你喜欢</span>
+            </button>
+            <button class="md-quick-item" type="button" onclick="mdOpenSheets()">
+              <span class="md-quick-icon"><span class="material-symbols-outlined">queue_music</span></span>
+              <span class="md-quick-label">歌单广场</span>
+            </button>
+          </div>
+
+          <!-- 头条榜单卡片 -->
+          <div id="md-hero-slot"></div>
+
+          <!-- 排行榜 -->
+          <div class="md-section-head">
+            <span class="md-section-title">排行榜</span>
+            <button class="md-section-link" type="button" onclick="mdOpenToplists()">全部榜单<span class="material-symbols-outlined">chevron_right</span></button>
+          </div>
+          <div id="md-toplist" class="md-toplist"></div>
+
+          <!-- 推荐歌单 -->
+          <div class="md-section-head">
+            <span class="md-section-title">推荐歌单</span>
+            <button class="md-section-link" type="button" onclick="mdOpenSheets()">全部歌单<span class="material-symbols-outlined">chevron_right</span></button>
+          </div>
+          <div id="md-sheets" class="md-sheets"></div>
+
+          <div class="md-bottom-space"></div>
+        </div>
+
         <!-- 最近搜索 -->
         <section id="home-recent" class="page-section" style="display:none">
           <div class="section-header">
@@ -203,13 +272,31 @@
             <div class="msv-title" id="rank-detail-title">榜单详情</div>
             <div class="msv-desc" id="rank-detail-desc"></div>
             <div class="msv-actions">
-              <button class="msv-playall" onclick="playRankSong(0)">
+              <button class="msv-playall" onclick="playPcListAll(window._rankSongs)">
                 <span class="material-symbols-outlined">play_arrow</span>播放全部
               </button>
             </div>
           </div>
         </div>
         <div class="msv-body" id="rank-detail-songs"></div>
+      </div>
+
+      <!-- 移动端排行榜页（复刻 musicplayerios 排行榜；PC 端隐藏） -->
+      <div id="md-rank-page" class="md-browse-page">
+        <div class="md-browse-appbar">
+          <button class="md-appbar-btn" type="button" title="返回发现" onclick="mdGoHome()"><span class="material-symbols-outlined">arrow_back_ios_new</span></button>
+          <span class="md-appbar-title">排行榜</span>
+          <button class="md-appbar-btn" type="button" title="刷新" onclick="mdRankRefresh(this)"><span class="material-symbols-outlined">sync</span></button>
+        </div>
+        <div class="md-browse-scroll">
+          <div class="md-browse-header">
+            <div class="md-browse-title">排行榜</div>
+            <div class="md-browse-sub" id="md-rank-sub"></div>
+          </div>
+          <div id="md-rank-groups" class="md-group-bar"></div>
+          <div id="md-rank-list" class="md-chart-list"></div>
+          <div id="md-rank-footer" class="md-browse-footer"></div>
+        </div>
       </div>
     </section>
 
@@ -227,7 +314,7 @@
             <div class="msv-title" id="hs-detail-title">歌单详情</div>
             <div class="msv-desc" id="hs-detail-desc"></div>
             <div class="msv-actions">
-              <button class="msv-playall" onclick="playHsSong(0)">
+              <button class="msv-playall" onclick="playPcListAll(window._hsSongs)">
                 <span class="material-symbols-outlined">play_arrow</span>播放全部
               </button>
             </div>
@@ -235,11 +322,40 @@
         </div>
         <div class="msv-body" id="hs-detail-songs"></div>
       </div>
+
+      <!-- 移动端歌单广场页（复刻 musicplayerios 歌单页；PC 端隐藏） -->
+      <div id="md-sheet-page" class="md-browse-page">
+        <div class="md-browse-appbar">
+          <button class="md-appbar-btn" type="button" title="返回发现" onclick="mdGoHome()"><span class="material-symbols-outlined">arrow_back_ios_new</span></button>
+          <span class="md-appbar-title">歌单广场</span>
+          <button class="md-appbar-btn" type="button" title="刷新" onclick="mdSheetRefresh(this)"><span class="material-symbols-outlined">sync</span></button>
+        </div>
+        <div class="md-browse-scroll">
+          <div class="md-browse-header">
+            <div class="md-browse-title">歌单广场</div>
+            <div class="md-browse-sub" id="md-sheet-sub"></div>
+          </div>
+          <div id="md-sheet-mine"></div>
+          <div id="md-sheet-featured"></div>
+          <div id="md-sheet-grid-head" class="md-section-head" style="display:none">
+            <span class="md-section-title">全部歌单</span>
+            <span class="md-section-count" id="md-sheet-count"></span>
+          </div>
+          <div id="md-sheet-grid" class="md-sheet-grid"></div>
+          <div id="md-sheet-footer" class="md-browse-footer"></div>
+        </div>
+      </div>
     </section>
 
     <!-- 三方歌单 -->
     <section class="tab-page" data-page="thirdparty">
-      <div class="card">
+      <!-- 移动端头部：返回设置 + 标题 -->
+      <div class="md-settings-header">
+        <button class="md-appbar-btn" type="button" title="返回设置" onclick="mdOpenSettings()"><span class="material-symbols-outlined">arrow_back_ios_new</span></button>
+        <span class="md-appbar-title">三方歌单导入</span>
+        <span class="md-settings-header-space"></span>
+      </div>
+      <div class="card tp-form-card">
         <h2><span class="material-symbols-outlined">playlist_add</span>三方歌单导入</h2>
         <div class="form-row tp-input-row">
           <select id="tp-platform" class="form-control tp-platform-select">
@@ -269,6 +385,22 @@
 
     <!-- 设置：播放设置 + 已安装插件 + 添加插件 + 排行榜管理 -->
     <section class="tab-page" data-page="settings">
+      <!-- 移动端设置页头部：返回发现 + 标题（PC 端隐藏） -->
+      <div class="md-settings-header">
+        <button class="md-appbar-btn" type="button" title="返回发现" onclick="mdGoHome()"><span class="material-symbols-outlined">arrow_back_ios_new</span></button>
+        <span class="md-appbar-title">设置</span>
+        <span class="md-settings-header-space"></span>
+      </div>
+      <div class="card md-only-card">
+        <div class="md-setting-row" role="button" tabindex="0" onclick="mdOpenThirdParty()">
+          <span class="md-setting-row-icon"><span class="material-symbols-outlined">playlist_add</span></span>
+          <span class="md-setting-row-main">
+            <span class="md-setting-row-title">三方歌单导入</span>
+            <span class="md-setting-row-desc">从酷狗 / 酷我 / 网易云 / QQ 音乐导入歌单</span>
+          </span>
+          <span class="material-symbols-outlined md-setting-row-arrow">chevron_right</span>
+        </div>
+      </div>
       <div class="card">
         <h2><span class="material-symbols-outlined">tune</span>播放设置</h2>
         <div class="setting-item">
@@ -310,6 +442,7 @@
           <button class="btn btn-small" onclick="openHostQueueUI()">打开宿主队列</button>
         </div>
         <div id="takeover-status"></div>
+        <div id="queue-debug" style="margin-top:6px;font-size:calc(12px * var(--ui-scale, 1));color:var(--text-sub);word-break:break-all"></div>
       </div>
       <div class="card">
         <h2><span class="material-symbols-outlined">palette</span>外观设置</h2>
@@ -602,6 +735,61 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" onclick="closeAddPluginModal()">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 移动端搜索页（复刻 musicplayerios 搜索页：返回 + 输入框 + 搜索） -->
+  <div id="md-search-page" class="md-search-page" style="display:none">
+    <div class="md-search-head">
+      <button class="md-search-back" type="button" title="返回" onclick="mdCloseSearch()"><span class="material-symbols-outlined">arrow_back_ios_new</span></button>
+      <div class="md-search-box">
+        <span class="material-symbols-outlined md-search-ic">search</span>
+        <input id="md-search-input" type="text" placeholder="搜索歌曲、歌手、专辑" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <button id="md-search-clear" class="md-search-clear" type="button" title="清空" style="display:none" onclick="mdClearSearchInput()"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <button class="md-search-submit" type="button" onclick="mdDoSearch()">搜索</button>
+    </div>
+    <div id="md-search-sources" class="md-search-sources"></div>
+    <div id="md-search-body" class="md-search-body"></div>
+  </div>
+
+  <!-- 移动端榜单/歌单详情页（全屏覆盖，复刻 musicplayerios CollectionScreen） -->
+  <div id="md-collection-page" class="md-collection-page" style="display:none">
+    <div class="md-coll-scroll">
+      <div class="md-coll-hero">
+        <div class="md-coll-cover" id="md-coll-cover"></div>
+        <div class="md-coll-fade"></div>
+        <button class="md-coll-back" type="button" title="返回" onclick="mdCloseCollection()"><span class="material-symbols-outlined">arrow_back_ios_new</span></button>
+        <div class="md-coll-title" id="md-coll-title"></div>
+      </div>
+      <div class="md-coll-meta-row">
+        <div class="md-coll-meta">
+          <div class="md-coll-label" id="md-coll-label"></div>
+          <div class="md-coll-platform" id="md-coll-platform"></div>
+        </div>
+        <div class="md-coll-actions">
+          <button class="md-coll-add" type="button" onclick="mdCollectionAddAll()">加入队列</button>
+          <button class="md-coll-play" type="button" onclick="mdCollectionPlayAll()"><span class="material-symbols-outlined">play_arrow</span>播放全部</button>
+        </div>
+      </div>
+      <div id="md-coll-songs" class="md-coll-songs"></div>
+      <div class="md-coll-bottom"></div>
+    </div>
+  </div>
+
+  <!-- 移动端发现页：音乐源选择浮层（按平台切换榜单与推荐歌单） -->
+  <div id="md-platform-menu" class="md-platform-menu" style="display:none"></div>
+
+  <!-- 移动端输入弹窗（新建歌单等；WebView 不支持 window.prompt） -->
+  <div id="md-prompt" class="md-prompt" style="display:none">
+    <div class="md-prompt-mask" onclick="mdClosePrompt()"></div>
+    <div class="md-prompt-box">
+      <div class="md-prompt-title" id="md-prompt-title">新建歌单</div>
+      <input id="md-prompt-input" type="text" maxlength="40" autocomplete="off" />
+      <div class="md-prompt-actions">
+        <button class="md-prompt-btn" type="button" onclick="mdClosePrompt()">取消</button>
+        <button class="md-prompt-btn primary" type="button" onclick="mdConfirmPrompt()">确定</button>
       </div>
     </div>
   </div>

@@ -2699,11 +2699,11 @@ function registerToMiot(): void {
     try {
       if (!songloft.comm || typeof songloft.comm.call !== 'function') return; // 旧 host 无 comm
       await songloft.comm.call('miot', 'register-search-provider', {
-        name: 'MusicFree',
+        name: 'cfplus',
         searchPath: '/api/search/topone',
         // searchPath: '/external/search',
       });
-      songloft.log.info('[miot] 已向 miot 注册搜索源候选: MusicFree 音源');
+      songloft.log.info('[miot] 已向 miot 注册搜索源候选: cfplus 音源');
     } catch (e) {
       if (attempts < 5) {
         setTimeout(tryRegister, 3000);
