@@ -19,7 +19,7 @@
     "/api/lyric-search"
   ],
   "updateUrl": "https://raw.githubusercontent.com/Lirenjun11/mfplus-songloft-js/refs/heads/main/plugin.json",
-  "download_url": "https://github.com/Lirenjun11/mfplus-songloft-js/releases/download/v0.0.3/mfplus.jsplugin.zip",
+  "download_url": "https://github.com/Lirenjun11/mfplus-songloft-js/releases/download/v0.0.4/mfplus.jsplugin.zip",
   "entryHash": "",
   "zipHash": ""
 }
