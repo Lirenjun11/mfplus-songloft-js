@@ -992,6 +992,16 @@
   var homeCollectionTitle = document.getElementById('home-collection-title');
   var homeCollectionCount = document.getElementById('home-collection-count');
   var homeCollectionSongs = document.getElementById('home-collection-songs');
+  // PC 我的歌单/歌单详情（msv 风格，与排行榜/歌单详情一致）
+  var homeMinePageEl = document.getElementById('home-mine-page');
+  var homeMineListEl = document.getElementById('home-mine-list');
+  var homeMineDescEl = document.getElementById('home-mine-desc');
+  var homePlaylistPageEl = document.getElementById('home-playlist-page');
+  var homePlaylistTitleEl = document.getElementById('home-playlist-title');
+  var homePlaylistDescEl = document.getElementById('home-playlist-desc');
+  var homePlaylistCoverEl = document.getElementById('home-playlist-cover');
+  var homePlaylistSongsEl = document.getElementById('home-playlist-songs');
+  var homePlaylistReturnTo = 'home'; // 歌单详情的返回目标：mine=我的歌单页 / home=首页
   var homeRecentEl = document.getElementById('home-recent');
   var homeRecentTags = document.getElementById('recent-tags');
   var homeHotEl = document.getElementById('home-hot');
@@ -1029,11 +1039,15 @@
   function homeShowMain() {
     if (homeContentEl) homeContentEl.style.display = '';
     if (homeCollectionEl) homeCollectionEl.style.display = 'none';
+    if (homeMinePageEl) homeMinePageEl.style.display = 'none';
+    if (homePlaylistPageEl) homePlaylistPageEl.style.display = 'none';
   }
 
   function homeHideMain() {
     if (homeContentEl) homeContentEl.style.display = 'none';
     if (homeCollectionEl) homeCollectionEl.style.display = 'none';
+    if (homeMinePageEl) homeMinePageEl.style.display = 'none';
+    if (homePlaylistPageEl) homePlaylistPageEl.style.display = 'none';
   }
 
   // ---- 最近搜索（localStorage） ----
@@ -1345,19 +1359,8 @@
   };
 
   // ---- 歌单详情 / 本地音乐 ----
-  function homeShowCollection(title, subtitle) {
-    if (homeContentEl) homeContentEl.style.display = 'none';
-    hideSearchPage();
-    if (homeCollectionEl) homeCollectionEl.style.display = '';
-    if (homeCollectionTitle) homeCollectionTitle.textContent = title || '';
-    if (homeCollectionCount) homeCollectionCount.textContent = subtitle || '';
-  }
-
-  window.homeCloseCollection = function () {
-    if (homeCollectionEl) homeCollectionEl.style.display = 'none';
-    if (homeContentEl) homeContentEl.style.display = '';
-    hideSearchPage();
-  };
+  // （旧版集合页已下线：我的歌单/歌单详情/本地音乐统一走 msv 风格页面，
+  //   见下方 homeShowPlaylistShell / homeOpenPlaylistPage / homeHeroLocal）
 
   // 宿主曲库封面通常走 /api/v1/songs/{id}/cover 认证接口，<img> 带不上
   // Authorization 头，需要把 access_token 拼进查询串。
@@ -1377,14 +1380,19 @@
     return '<span class="home-song-cover-fallback">♫</span>';
   }
 
-  function homeRenderHostSongs(songs, title) {
+  function homeRenderHostSongs(songs, title, target) {
+    // target：渲染目标（歌单详情 msv 页与旧集合页共用同一套行模板）
+    target = target || {};
+    var songsEl = target.songsEl || homeCollectionSongs;
+    var titleEl = target.titleEl || homeCollectionTitle;
+    var countEl = target.countEl || homeCollectionCount;
     _homeCollectionSongs = Array.isArray(songs) ? songs : [];
     window._homeCollectionSongs = _homeCollectionSongs;
-    if (homeCollectionTitle && title) homeCollectionTitle.textContent = title;
-    if (homeCollectionCount) homeCollectionCount.textContent = _homeCollectionSongs.length + ' 首';
-    if (!homeCollectionSongs) return;
+    if (titleEl && title) titleEl.textContent = title;
+    if (countEl) countEl.textContent = _homeCollectionSongs.length + ' 首';
+    if (!songsEl) return;
     if (_homeCollectionSongs.length === 0) {
-      homeCollectionSongs.innerHTML = '<div class="empty-state">暂无歌曲</div>';
+      songsEl.innerHTML = '<div class="empty-state">暂无歌曲</div>';
       return;
     }
     var html = '<div class="music-list detail-song-list"><div class="music-list-items">' +
@@ -1412,8 +1420,8 @@
         '<div class="item-actions col-actions"><button class="item-action-btn home-song-play" type="button" data-idx="' + idx + '" title="播放"><span class="material-symbols-outlined">play_arrow</span></button></div></div>';
     });
     html += '</div></div>';
-    homeCollectionSongs.innerHTML = html;
-    Array.from(homeCollectionSongs.querySelectorAll('.home-song-play')).forEach(function (btn) {
+    songsEl.innerHTML = html;
+    Array.from(songsEl.querySelectorAll('.home-song-play')).forEach(function (btn) {
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
         homePlayHostSong(Number(btn.getAttribute('data-idx')));
@@ -1449,27 +1457,26 @@
     }
   }
 
-  function homeOpenPlaylist(id, name) {
-    homeShowCollection(name || '歌单', '');
-    homeCollectionSongs.innerHTML = '<div class="empty-state">加载中...</div>';
-    ajax('GET', '/home-playlist-songs?id=' + encodeURIComponent(id), null, function (err, data) {
-      if (err || !data) {
-        homeCollectionSongs.innerHTML = '<div class="message error-message">加载失败</div>';
-        return;
-      }
-      homeRenderHostSongs(data.songs || [], name || '歌单');
-    });
+  // ---- PC 我的歌单 / 歌单详情（msv 风格页面，与排行榜/歌单详情一致） ----
+  function homeShowPage(pageEl) {
+    if (homeContentEl) homeContentEl.style.display = 'none';
+    hideSearchPage();
+    if (homeCollectionEl) homeCollectionEl.style.display = 'none';
+    if (homeMinePageEl) homeMinePageEl.style.display = 'none';
+    if (homePlaylistPageEl) homePlaylistPageEl.style.display = 'none';
+    if (pageEl) pageEl.style.display = '';
   }
 
-  // ---- 快捷统计卡片点击 ----
-  window.homeHeroMySheets = function () {
-    homeShowCollection('我的歌单', '');
-    homeCollectionSongs.innerHTML = '<div class="empty-state">加载中...</div>';
-    ajax('GET', '/home-playlists', null, function (err, data) {
+  window.homeOpenMinePage = function () {
+    homeShowPage(homeMinePageEl);
+    if (homeMineDescEl) homeMineDescEl.textContent = '';
+    if (homeMineListEl) homeMineListEl.innerHTML = '<div class="empty-state">加载中...</div>';
+    ajax('GET', '/home-playlists?limit=50', null, function (err, data) {
       var list = (!err && data && data.playlists) ? data.playlists : [];
-      if (homeCollectionCount) homeCollectionCount.textContent = list.length + ' 个歌单';
-      if (list.length === 0) {
-        homeCollectionSongs.innerHTML = '<div class="empty-state">还没有创建歌单</div>';
+      if (homeMineDescEl) homeMineDescEl.textContent = '共 ' + list.length + ' 个歌单';
+      if (!homeMineListEl) return;
+      if (!list.length) {
+        homeMineListEl.innerHTML = '<div class="empty-state">还没有创建歌单，点上方「新建歌单」</div>';
         return;
       }
       var html = '<div class="rank-grid home-collection-grid">';
@@ -1477,19 +1484,70 @@
         var pcover = homeCoverUrl(p.cover_url);
         html += '<div class="rank-card" data-plid="' + escapeHtml(p.id) + '" data-plname="' + escapeHtml(p.name || '') + '">' +
           (pcover
-            ? '<img class="rank-card-cover" src="' + escapeHtml(pcover) + '" alt="" loading="lazy" onerror="this.style.display=\'none\';this.nextSibling.style.display=\'flex\'" />' +
-              '<div class="rank-card-cover rank-card-cover-fallback" style="display:none"><span class="material-symbols-outlined">library_music</span></div>'
+            ? '<img class="rank-card-cover" src="' + escapeHtml(pcover) + '" alt="" loading="lazy" onerror="this.style.display=\'none\';this.nextSibling.style.display=\'flex\'" /><div class="rank-card-cover rank-card-cover-fallback" style="display:none"><span class="material-symbols-outlined">library_music</span></div>'
             : '<div class="rank-card-cover rank-card-cover-fallback"><span class="material-symbols-outlined">library_music</span></div>') +
           '<div class="rank-card-body"><h3>' + escapeHtml(p.name || '未命名歌单') + '</h3><p>' + escapeHtml(p.description || (Number(p.song_count) || 0) + ' 首') + '</p></div></div>';
       });
       html += '</div>';
-      homeCollectionSongs.innerHTML = html;
-      Array.from(homeCollectionSongs.querySelectorAll('.rank-card')).forEach(function (card) {
+      homeMineListEl.innerHTML = html;
+      Array.from(homeMineListEl.querySelectorAll('.rank-card')).forEach(function (card) {
         card.addEventListener('click', function () {
-          homeOpenPlaylist(card.getAttribute('data-plid'), card.getAttribute('data-plname') || '歌单');
+          homeOpenPlaylistPage(card.getAttribute('data-plid'), card.getAttribute('data-plname') || '歌单', 'mine', card);
         });
       });
     });
+  };
+
+  window.homeCloseMinePage = function () {
+    if (homeMinePageEl) homeMinePageEl.style.display = 'none';
+    if (homeContentEl) homeContentEl.style.display = '';
+  };
+
+  // 打开歌单详情骨架：msv 头部 + 加载态。returnTo 记录来源（mine=我的歌单页）
+  function homeShowPlaylistShell(title, returnTo, cardEl, fallbackIcon) {
+    homePlaylistReturnTo = returnTo === 'mine' ? 'mine' : 'home';
+    homeShowPage(homePlaylistPageEl);
+    if (homePlaylistTitleEl) homePlaylistTitleEl.textContent = title || '歌单';
+    if (homePlaylistDescEl) homePlaylistDescEl.textContent = '';
+    setDetailHead('home-playlist-cover', 'home-playlist-desc', cardEl, fallbackIcon || 'library_music');
+    if (homePlaylistSongsEl) homePlaylistSongsEl.innerHTML = '<div class="empty-state">加载中...</div>';
+  }
+
+  function homeOpenPlaylistPage(id, name, returnTo, cardEl) {
+    homeShowPlaylistShell(name || '歌单', returnTo, cardEl, 'library_music');
+    ajax('GET', '/home-playlist-songs?id=' + encodeURIComponent(id), null, function (err, data) {
+      if (err || !data) {
+        if (homePlaylistSongsEl) homePlaylistSongsEl.innerHTML = '<div class="message error-message">加载失败</div>';
+        return;
+      }
+      homeRenderHostSongs(data.songs || [], name || '歌单', {
+        songsEl: homePlaylistSongsEl,
+        titleEl: homePlaylistTitleEl,
+        countEl: homePlaylistDescEl,
+      });
+    });
+  }
+
+  window.homeClosePlaylistPage = function () {
+    if (homePlaylistPageEl) homePlaylistPageEl.style.display = 'none';
+    if (homePlaylistReturnTo === 'mine' && homeMinePageEl) {
+      homeMinePageEl.style.display = ''; // 回到我的歌单页（列表内容保留）
+    } else if (homeContentEl) {
+      homeContentEl.style.display = '';
+    }
+  };
+
+  window.homePlaylistPlayAll = function () {
+    homePlayHostSong(0);
+  };
+
+  function homeOpenPlaylist(id, name, returnTo, cardEl) {
+    homeOpenPlaylistPage(id, name, returnTo, cardEl);
+  }
+
+  // ---- 快捷统计卡片点击 ----
+  window.homeHeroMySheets = function () {
+    homeOpenMinePage();
   };
 
   window.homeHeroFavorite = function () {
@@ -1506,14 +1564,18 @@
   };
 
   window.homeHeroLocal = function () {
-    homeShowCollection('本地音乐', '');
-    homeCollectionSongs.innerHTML = '<div class="empty-state">加载中...</div>';
+    // 本地音乐复用歌单详情的 msv 页面（同款头部；返回回首页）
+    homeShowPlaylistShell('本地音乐', 'home', null, 'smartphone');
     ajax('GET', '/home-local-songs', null, function (err, data) {
       if (err || !data) {
-        homeCollectionSongs.innerHTML = '<div class="message error-message">加载失败</div>';
+        if (homePlaylistSongsEl) homePlaylistSongsEl.innerHTML = '<div class="message error-message">加载失败</div>';
         return;
       }
-      homeRenderHostSongs(data.songs || [], '本地音乐');
+      homeRenderHostSongs(data.songs || [], '本地音乐', {
+        songsEl: homePlaylistSongsEl,
+        titleEl: homePlaylistTitleEl,
+        countEl: homePlaylistDescEl,
+      });
     });
   };
 
@@ -3020,6 +3082,10 @@
   function seekToPlayback(sec) {
     if (takeoverActive) {
       var sp = window.SongloftPlugin;
+      // 立即以目标位置作为插值基线，不等下一次 3s 轮询
+      hostTimeBase = Number(sec) || 0;
+      hostWallBase = Date.now();
+      if (lastHostState) lastHostState.current_time = hostTimeBase;
       if (sp && sp.player) Promise.resolve(sp.player.seek(Number(sec) || 0)).catch(function () {});
       return;
     }
@@ -3221,6 +3287,7 @@
         if (!ok) { cb(false); return; }
         return enqueueNextAndPlay(sp, data.songId).then(function () {
           if (data.coverUrl) hostCoverMap[String(data.songId)] = data.coverUrl;
+          hostMusicMap[String(data.songId)] = item;
           cb(true, data);
         }, function () { cb(false); });
       }, function () { cb(false); });
@@ -3235,6 +3302,7 @@
   var hpSeek = document.getElementById('gp-hp-seek');
   var hostStateOff = null;
   var hostPollTimer = null;
+  var hostTickTimer = null;
   var takeoverActive = false;
   var takeoverSongId = null;
   var seekingHost = false;
@@ -3250,6 +3318,8 @@
   var hostQueueSig = '';
   // 宿主 songId → 插件入库时的原始封面地址（宿主 state 里的封面是认证接口，img 取不到）
   var hostCoverMap = {};
+  // 宿主 songId → 原始 musicItem：切歌时按需向插件请求歌词（导入时不再急切抓歌词）
+  var hostMusicMap = {};
   var hostCoversLoading = false;
   var lastHostState = null;
 
@@ -3365,12 +3435,27 @@
     try { nu.load(); } catch (e) { /* ignore */ }
   }
 
+  // 宿主进度插值基线：宿主推送不携带纯进度变化，两次 getState 之间
+  // 由本地 500ms tick 推算进度（不走宿主桥），把桥上全量状态的往返降到最低
+  var hostTimeBase = 0;   // 最近一次宿主状态里的 current_time（秒）
+  var hostWallBase = 0;   // 该状态到达本地的时刻（ms）
+  var hostLastVolume = -1;
+  var hostLastPlayMode = '';
+
   function applyHostState(s) {
     if (!takeoverActive || !s) return;
     lastHostState = s;
-    // 同步宿主音量与播放模式（歌词页/播放条的图标与滑块）
-    if (typeof s.volume === 'number') setVolumeUI(s.volume, true);
-    if (s.play_mode) setPlayModeIcon(s.play_mode);
+    hostTimeBase = s.current_time || 0;
+    hostWallBase = Date.now();
+    // 同步宿主音量与播放模式：只在值变化时动 DOM（轮询每秒都会带这些字段）
+    if (typeof s.volume === 'number' && s.volume !== hostLastVolume) {
+      hostLastVolume = s.volume;
+      setVolumeUI(s.volume, true);
+    }
+    if (s.play_mode && s.play_mode !== hostLastPlayMode) {
+      hostLastPlayMode = s.play_mode;
+      setPlayModeIcon(s.play_mode);
+    }
     var cs = s.current_song;
     // 插件条显隐只由 applyPlayerUI() 按设置决定，这里不做任何 class 切换，
     // 避免播放/切歌瞬间 current_song 为空导致插件播放条闪现
@@ -3382,8 +3467,12 @@
       setBarCover(hostCoverFor(cs));
       applyLyric([], '');
       updateLyricPageMeta();
-      // 插件发起的歌曲已有音源歌词（会覆盖此处的宿主歌词）；宿主自有歌曲则从宿主取
-      fetchHostLyric(cs, newLyricToken());
+      // 歌词按当前曲按需取：导入时记录了原始 musicItem 的优先走音源直取，
+      // 否则从宿主歌曲上取（导入时已不再急切抓歌词，见后端 host-takeover/play）
+      var tk = newLyricToken();
+      var mi = hostMusicMap[String(cs.id)];
+      if (mi) fetchLyric(mi, tk);
+      fetchHostLyric(cs, tk);
     }
     var dur = s.duration || (cs && cs.duration) || 0;
     if (hpDur) hpDur.textContent = fmtTime(dur);
@@ -3407,9 +3496,27 @@
     }
   }
 
+  // 本地进度插值：播放中在两次宿主状态之间推算当前时间，仅更新进度条与歌词，
+  // 完全不经过宿主桥（宿主推送不含纯进度，靠它保证接管态进度平滑）
+  function startHostTick() {
+    if (hostTickTimer) return;
+    hostTickTimer = setInterval(function () {
+      if (!takeoverActive || !lastHostState || seekingHost) return;
+      if (!lastHostState.is_playing) return;
+      var dur = lastHostState.duration || 0;
+      var t = hostTimeBase + Math.max(0, (Date.now() - hostWallBase) / 1000);
+      if (dur > 0 && t > dur) t = dur;
+      hpSeek.value = Math.floor(t);
+      if (hpCur) hpCur.textContent = fmtTime(t);
+      setHpProgress(hpSeek.value, dur);
+      updateLyric(t);
+    }, 500);
+  }
+
   function stopHostSyncTimers() {
     if (hostStateOff) { try { hostStateOff(); } catch (e) { /* ignore */ } hostStateOff = null; }
     if (hostPollTimer) { clearInterval(hostPollTimer); hostPollTimer = null; }
+    if (hostTickTimer) { clearInterval(hostTickTimer); hostTickTimer = null; }
   }
 
   function deactivateHostSync() {
@@ -3628,11 +3735,14 @@
     loadHostCovers();
     stopHostSyncTimers();
     try { hostStateOff = sp.player.onStateChange(applyHostState); } catch (e) { hostStateOff = null; }
-    // 兜底轮询：防止 onStateChange 在部分客户端版本上不推送进度
+    // 状态推送不含纯进度变化，进度由本地插值 tick 驱动；这里低频轮询全量状态
+    // 做对齐与兜底（切歌/音量等推送本来就会即时到达）。原 1s 全量轮询太重，
+    // 是接管播放后页面变卡的桥流量来源之一。
     hostPollTimer = setInterval(function () {
       if (!takeoverActive) return;
       Promise.resolve(sp.player.getState()).then(applyHostState).catch(function () {});
-    }, 1000);
+    }, 3000);
+    startHostTick();
     Promise.resolve(sp.player.getState()).then(applyHostState).catch(function () {});
   }
 
@@ -5691,6 +5801,7 @@
   var MD_DISCOVERY_CACHE = 'mfplus_md_discovery_cache';
   var MD_RANK_CACHE = 'mfplus_md_rank_cache';
   var MD_SHEET_CACHE = 'mfplus_md_sheet_cache';
+  var MD_MINE_CACHE = 'mfplus_md_mine_cache';
   var MD_SCROLL_CACHE = 'mfplus_md_scroll_cache';
   var MD_CACHE_TTL = 12 * 60 * 60 * 1000;
 
@@ -6141,7 +6252,7 @@
     lastResults = songs;
     currentIdx = 0;
     if (mdUseHostPlayback()) {
-      mdPlayListOnHost(songs);
+      mdPlayListOnHost(songs, opts);
     } else {
       resolveAndPlay(songs[0], defaultQuality);
     }
@@ -6288,13 +6399,16 @@
         cur.forEach(function (x) { has[String(x)] = 1; });
         var all = ids.every(function (x) { return has[String(x)]; });
         if (all || Date.now() >= deadline) return cur;
-        return new Promise(function (r) { setTimeout(r, 250); }).then(check);
+        // 600ms 轮询间隔：getState 是全量状态往返，250ms 在队列填充期间
+        // 会叠加出可观的桥流量（页面卡顿来源之一），600ms 足够及时
+        return new Promise(function (r) { setTimeout(r, 600); }).then(check);
       });
     }
     return check();
   }
 
-  function mdPlayListOnHost(songs) {
+  function mdPlayListOnHost(songs, opts) {
+    opts = opts || {};
     var sp = window.SongloftPlugin;
     if (!sp || !sp.player || typeof sp.player.play !== 'function') {
       resolveAndPlay(songs[0], defaultQuality);
@@ -6337,6 +6451,7 @@
       }
       ids[0] = data.songId;
       if (data.coverUrl) hostCoverMap[String(data.songId)] = data.coverUrl;
+      hostMusicMap[String(data.songId)] = songs[0];
       // 记录续传状态：之后每导入成功一首都会刷新
       mdSaveBatchState(songs, ids, defaultQuality);
       activateHostSync(data.songId);
@@ -6360,7 +6475,7 @@
         if (token !== mdQueueFillToken) return;
         if (songs.length > 1) {
           showToast('正在准备播放列表（共 ' + songs.length + ' 首）…');
-          mdFillRestAndSetQueue(sp, songs, ids, token, fallbackLocal);
+          mdFillRestAndSetQueue(sp, songs, ids, token, fallbackLocal, opts.noOrderFix === true);
         }
       }).catch(function () {
         if (token === mdQueueFillToken) fallbackLocal('起播失败');
@@ -6372,7 +6487,7 @@
   // 解析完成一批就立刻 addToQueue 一批，队列随导入进度逐步变长——
   // 不能等全部导入完才一次性写入：导入要几十秒，期间队列一直只有 1 首，
   // 且宿主重建 WebView（离开插件页再回来）会把整个前端状态销毁，导入全部作废。
-  function mdFillRestAndSetQueue(sp, songs, ids, token, fallbackLocal) {
+  function mdFillRestAndSetQueue(sp, songs, ids, token, fallbackLocal, noOrderFix) {
     var total = songs.length;
     var pending = total - 1;
     if (pending <= 0) return;
@@ -6436,6 +6551,7 @@
         }
         ids[i] = data.songId;
         if (data.coverUrl) hostCoverMap[String(data.songId)] = data.coverUrl;
+        hostMusicMap[String(data.songId)] = songs[i];
         lastErr = '';
         // 记录续传进度：页面被宿主重建后，重新进来能接着导剩下的
         mdSaveBatchState(songs, ids, defaultQuality);
@@ -6524,7 +6640,9 @@
     // 顺序修正：渐进追加按“完成顺序”入队，与原列表顺序可能不一致；
     // 不一致时用 setQueue 重排一次（保持当前曲目与播放进度）。
     // 修正失败不影响播放，保持现有队列即可。
+    // 电台等乱序列表传 noOrderFix 跳过：重排会重启当前歌，乱序列表没必要付这个代价
     function fixOrder(full) {
+      if (noOrderFix) return;
       mdHostQueueIds(sp).then(function (cur) {
         if (token !== mdQueueFillToken) return;
         var head = (cur || []).slice(0, full.length);
@@ -6703,7 +6821,8 @@
         var t = songs[i]; songs[i] = songs[j]; songs[j] = t;
       }
       var queue = songs.slice(0, 40);
-      mdPlayList(queue, { toast: '私人电台已开启 · ' + queue.length + ' 首' });
+      // 电台本身就是打乱的：跳过最终顺序重排，避免队列写完后当前歌被 setQueue 重启一次
+      mdPlayList(queue, { toast: '私人电台已开启 · ' + queue.length + ' 首', noOrderFix: true });
     });
   };
 
@@ -7379,6 +7498,7 @@
     ajax('GET', '/home-playlists', null, function (err, data) {
       var list = (!err && data && data.playlists) ? data.playlists : [];
       var html = '<div class="md-section-head"><span class="md-section-title">我的歌单</span>' +
+        '<button class="md-section-link" type="button" onclick="mdOpenMinePage()">全部</button>' +
         '<button class="md-section-link" type="button" onclick="mdCreatePlaylist()">新建</button></div>';
       html += '<div class="md-mine-row">';
       list.slice(0, 4).forEach(function (p) {
@@ -7412,6 +7532,91 @@
       mdShowCollection(name || '歌单', cover, '', '歌单', songs, true);
     });
   }
+
+  // ===== 移动端我的歌单页（与排行榜/歌单广场同款 browse UI） =====
+  var mdMinePage = { items: [], loaded: false, loading: false };
+  var mdMineReturnScroll = 0;
+
+  window.mdOpenMinePage = function () {
+    var sec = document.querySelector('[data-page="hotsheet"]');
+    if (!sec) return;
+    // 记住歌单广场的滚动位置，返回时还原
+    mdMineReturnScroll = Math.round(window.scrollY || 0);
+    sec.classList.add('md-mine-open');
+    window.scrollTo(0, 0);
+    mdLoadMinePage(false);
+  };
+
+  window.mdCloseMinePage = function () {
+    var sec = document.querySelector('[data-page="hotsheet"]');
+    if (sec) sec.classList.remove('md-mine-open');
+    if (mdMineReturnScroll > 0) {
+      requestAnimationFrame(function () { window.scrollTo(0, mdMineReturnScroll); });
+    }
+  };
+
+  function mdLoadMinePage(force) {
+    if (!isMobileView()) return;
+    if (mdMinePage.loaded && !force) { mdRenderMinePage(); return; }
+    mdMinePage.loading = true;
+    mdMinePage.loaded = true;
+    mdMinePage.items = [];
+    var sub = document.getElementById('md-mine-sub');
+    var grid = document.getElementById('md-mine-grid');
+    // 先用缓存渲染（页面重建时秒开），再后台刷新
+    var cached = !force ? mdReadCache(MD_MINE_CACHE) : null;
+    if (cached && cached.items && cached.items.length) {
+      mdMinePage.items = cached.items;
+      mdRenderMinePage();
+    } else {
+      if (grid) grid.innerHTML = '';
+      if (sub) sub.textContent = '加载中…';
+    }
+    ajax('GET', '/home-playlists?limit=50', null, function (err, data) {
+      mdMinePage.loading = false;
+      if (!err && data && data.playlists) {
+        mdMinePage.items = data.playlists;
+        mdWriteCache(MD_MINE_CACHE, { items: mdMinePage.items });
+      }
+      mdRenderMinePage();
+    });
+  }
+
+  window.mdMineRefresh = function () { mdLoadMinePage(true); };
+
+  function mdRenderMinePage() {
+    var sub = document.getElementById('md-mine-sub');
+    var grid = document.getElementById('md-mine-grid');
+    var footer = document.getElementById('md-mine-footer');
+    var items = mdMinePage.items || [];
+    window._mdMinePageItems = items;
+    if (sub) sub.textContent = mdMinePage.loading ? '加载中…' : ('共 ' + items.length + ' 个歌单');
+    if (!grid) return;
+    if (!items.length) {
+      grid.innerHTML = '<div class="md-empty-tip">' + (mdMinePage.loading ? '加载中…' : '还没有歌单，点右上角 + 新建') + '</div>';
+      if (footer) footer.innerHTML = '';
+      return;
+    }
+    var html = '';
+    items.forEach(function (p, i) {
+      var cover = homeCoverUrl(p.cover_url || '');
+      var count = Number(p.song_count) > 0
+        ? '<span class="md-sheet-playcount"><span class="material-symbols-outlined">headphones</span>' + mdFmtCount(p.song_count) + '</span>'
+        : '';
+      html += '<button class="md-sheet-tile" type="button" onclick="mdOpenMinePlaylist(' + i + ')">' +
+        '<span class="md-sheet-cover-wrap">' + mdCoverTag(cover, 'md-sheet-cover', 'queue_music') + count + '</span>' +
+        '<span class="md-sheet-title">' + escapeHtml(p.name || '未命名歌单') + '</span>' +
+      '</button>';
+    });
+    grid.innerHTML = html;
+    if (footer) footer.innerHTML = '<div class="md-loading-more">已经到底啦</div>';
+  }
+
+  window.mdOpenMinePlaylist = function (idx) {
+    var items = window._mdMinePageItems || [];
+    var p = items[idx];
+    if (p) mdOpenPlaylist(p.id, p.name || '歌单');
+  };
 
   // 新建歌单：自建输入弹窗（移动端 WebView 不支持 window.prompt）
   var mdPromptCb = null;
@@ -7463,6 +7668,7 @@
         if (xhr.status === 201 || xhr.status === 200) {
           showToast('歌单已创建');
           mdLoadMyPlaylists();
+          mdLoadMinePage(true); // 我的歌单页若已打开，同步刷新
         } else {
           showToast('创建歌单失败', true);
         }

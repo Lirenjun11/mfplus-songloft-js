@@ -227,14 +227,36 @@
         </section>
       </div>
 
-      <!-- 我的歌单 / 我的收藏 / 本地音乐 详情 -->
-      <div id="home-collection-detail" style="display:none">
-        <div class="rank-detail-header">
-          <button class="btn btn-small btn-secondary" onclick="homeCloseCollection()"><span class="material-symbols-outlined">arrow_back</span>返回</button>
-          <h2 id="home-collection-title">歌单</h2>
-          <span id="home-collection-count" class="collection-count"></span>
+      <!-- 我的歌单列表页（PC，与排行榜/歌单详情同款 MusicSheetlikeView 头部） -->
+      <div id="home-mine-page" class="msv-page" style="display:none">
+        <div class="msv-header">
+          <button class="msv-back" type="button" title="返回" onclick="homeCloseMinePage()"><span class="material-symbols-outlined">arrow_back</span></button>
+          <div class="msv-cover" id="home-mine-cover"><span class="material-symbols-outlined">library_music</span></div>
+          <div class="msv-info">
+            <div class="msv-title">我的歌单</div>
+            <div class="msv-desc" id="home-mine-desc"></div>
+            <div class="msv-actions">
+              <button class="msv-playall" type="button" onclick="mdCreatePlaylist()"><span class="material-symbols-outlined">add</span>新建歌单</button>
+            </div>
+          </div>
         </div>
-        <div id="home-collection-songs"></div>
+        <div class="msv-body" id="home-mine-list"></div>
+      </div>
+
+      <!-- 歌单详情页（PC，msv 头部 + 曲目表；从我的歌单进入时返回我的歌单） -->
+      <div id="home-playlist-page" class="msv-page" style="display:none">
+        <div class="msv-header">
+          <button class="msv-back" type="button" title="返回" onclick="homeClosePlaylistPage()"><span class="material-symbols-outlined">arrow_back</span></button>
+          <div class="msv-cover" id="home-playlist-cover"></div>
+          <div class="msv-info">
+            <div class="msv-title" id="home-playlist-title"></div>
+            <div class="msv-desc" id="home-playlist-desc"></div>
+            <div class="msv-actions">
+              <button class="msv-playall" type="button" onclick="homePlaylistPlayAll()"><span class="material-symbols-outlined">play_arrow</span>播放全部</button>
+            </div>
+          </div>
+        </div>
+        <div class="msv-body" id="home-playlist-songs"></div>
       </div>
 
       <div id="search-results-wrap" class="search-page" style="display:none">
@@ -343,6 +365,23 @@
           </div>
           <div id="md-sheet-grid" class="md-sheet-grid"></div>
           <div id="md-sheet-footer" class="md-browse-footer"></div>
+        </div>
+      </div>
+
+      <!-- 移动端我的歌单页（与排行榜/歌单广场同款 browse UI；PC 端隐藏） -->
+      <div id="md-mine-page" class="md-browse-page">
+        <div class="md-browse-appbar">
+          <button class="md-appbar-btn" type="button" title="返回歌单广场" onclick="mdCloseMinePage()"><span class="material-symbols-outlined">arrow_back_ios_new</span></button>
+          <span class="md-appbar-title">我的歌单</span>
+          <button class="md-appbar-btn" type="button" title="新建歌单" onclick="mdCreatePlaylist()"><span class="material-symbols-outlined">add</span></button>
+        </div>
+        <div class="md-browse-scroll">
+          <div class="md-browse-header">
+            <div class="md-browse-title">我的歌单</div>
+            <div class="md-browse-sub" id="md-mine-sub"></div>
+          </div>
+          <div id="md-mine-grid" class="md-sheet-grid"></div>
+          <div id="md-mine-footer" class="md-browse-footer"></div>
         </div>
       </div>
     </section>

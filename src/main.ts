@@ -926,22 +926,11 @@ router.post('/api/host-takeover/play', async (req) => {
     map[key] = { songId, coverUrl: coverUrl || (prev ? prev.coverUrl || '' : '') };
     try { await songloft.storage.set('host_takeover_song_map', JSON.stringify(map)); } catch { /* ignore */ }
 
-    // 歌词：异步补写进宿主歌曲，不阻塞起播；没有注册歌词提供者的旧宿主也能看到歌词
-    const createdSongId = songId;
-    if (typeof plugin.getLyric === 'function') {
-      fetchLyricForItem({ ...(musicItem as any), platform })
-        .then(async (info) => {
-          if (!info || !info.rawLrc) return;
-          try {
-            await songsApi.update(createdSongId, {
-              lyric: info.rawLrc,
-              lyricSource: 'mfplus:' + platform,
-            } as any);
-          } catch { /* 宿主不支持写歌词时忽略 */ }
-        })
-        .catch(() => {});
-    }
-
+    // 歌词不在这里急切抓取：整批导入时逐首 getLyric（网络）+ 写库会把 QuickJS
+    // 运行时占住几分钟，宿主/插件全都跟着变卡。宿主自己的播放页歌词由
+    // songloft.lyrics 提供者（/lyric-search）按需供给；插件页面歌词由前端
+    // 在切歌时按当前曲按需请求（见 /lyric 接口）。
+    // 宿主 state 回传的封面地址可能是空值或宿主本地路径，插件侧额外记录入库时的原始封面做兜底
     return jsonResponse({
       songId,
       title,
@@ -2929,9 +2918,12 @@ router.get('/home-stats', async () => {
   });
 });
 
-router.get('/home-playlists', async () => {
+router.get('/home-playlists', async (req) => {
+  // limit：发现页横条用默认 12；独立「我的歌单」页传 limit=50 拉全量
+  const qp = parseQuery(req.query || '');
+  const limit = Math.max(1, Math.min(100, parseInt(qp['limit'] || '', 10) || 12));
   const playlists = await getHostPlaylists();
-  const mine = playlists.filter((p) => !isFavoritePlaylistName(p.name)).slice(0, 12);
+  const mine = playlists.filter((p) => !isFavoritePlaylistName(p.name)).slice(0, limit);
   // 无自定义封面时并行取歌单第一首歌的封面，避免 12 个歌单串行等待。
   const result = await Promise.all(mine.map(async (p) => {
     let cover = String(p.cover_url || '');

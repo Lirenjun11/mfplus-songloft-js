@@ -4182,6 +4182,8 @@ html.mobile-view select {
 html.mobile-view .md-browse-page { display: block; }
 html.mobile-view [data-page="rank"] > :not(#md-rank-page),
 html.mobile-view [data-page="hotsheet"] > :not(#md-sheet-page) { display: none !important; }
+/* 我的歌单独立页：打开时在同一 tab 内盖住歌单广场页 */
+html.mobile-view [data-page="hotsheet"].md-mine-open > :not(#md-mine-page) { display: none !important; }
 
 .md-browse-appbar {
   position: sticky;
