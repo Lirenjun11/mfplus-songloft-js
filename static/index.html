@@ -65,28 +65,31 @@
       <div id="home-content">
         <!-- ===== 移动端发现页（复刻 musicplayerios 发现页；仅窄屏显示，PC 端隐藏） ===== -->
         <div id="mobile-discover" class="md-page">
-          <div class="md-header">
-            <div class="md-header-left">
-              <div class="md-title">发现</div>
-              <div class="md-greeting" id="md-greeting"></div>
+          <!-- 吸顶区：标题行 + 搜索入口固定，下方内容单独滚动 -->
+          <div class="md-sticky-top">
+            <div class="md-header">
+              <div class="md-header-left">
+                <div class="md-title">发现</div>
+                <div class="md-greeting" id="md-greeting"></div>
+              </div>
+              <div class="md-header-actions">
+                <button class="md-platform-chip" id="md-platform-chip" type="button" onclick="mdTogglePlatformMenu(event)">
+                  <span class="md-platform-dot"></span>
+                  <span class="md-platform-name" id="md-platform-name">音乐源</span>
+                  <span class="material-symbols-outlined md-platform-arrow">expand_more</span>
+                </button>
+                <button class="md-settings-btn" type="button" title="设置" onclick="mdOpenSettings()">
+                  <span class="material-symbols-outlined">settings</span>
+                </button>
+              </div>
             </div>
-            <div class="md-header-actions">
-              <button class="md-platform-chip" id="md-platform-chip" type="button" onclick="mdTogglePlatformMenu(event)">
-                <span class="md-platform-dot"></span>
-                <span class="md-platform-name" id="md-platform-name">音乐源</span>
-                <span class="material-symbols-outlined md-platform-arrow">expand_more</span>
-              </button>
-              <button class="md-settings-btn" type="button" title="设置" onclick="mdOpenSettings()">
-                <span class="material-symbols-outlined">settings</span>
-              </button>
-            </div>
-          </div>
 
-          <!-- 搜索入口：位于「发现」标题下方，点击进入搜索页 -->
-          <button class="md-search-entry" type="button" onclick="mdOpenSearch()">
-            <span class="material-symbols-outlined">search</span>
-            <span class="md-search-placeholder">搜索歌曲、歌手、专辑</span>
-          </button>
+            <!-- 搜索入口：位于「发现」标题下方，点击进入搜索页 -->
+            <button class="md-search-entry" type="button" onclick="mdOpenSearch()">
+              <span class="material-symbols-outlined">search</span>
+              <span class="md-search-placeholder">搜索歌曲、歌手、专辑</span>
+            </button>
+          </div>
 
           <!-- 四个快捷入口：每日推荐 / 私人电台 / 猜你喜欢 / 歌单广场 -->
           <div class="md-quick">
@@ -394,31 +397,87 @@
         <span class="md-appbar-title">三方歌单导入</span>
         <span class="md-settings-header-space"></span>
       </div>
-      <div class="card tp-form-card">
-        <h2><span class="material-symbols-outlined">playlist_add</span>三方歌单导入</h2>
-        <div class="form-row tp-input-row">
-          <select id="tp-platform" class="form-control tp-platform-select">
+
+      <!-- 单卡工作台：顶部标题 / 步骤 / 工具区，下方结果列表撑满剩余高度 -->
+      <div class="card tp-workspace">
+        <div class="tp-hero">
+          <div class="tp-hero-main">
+            <span class="tp-hero-icon material-symbols-outlined">playlist_add</span>
+            <div class="tp-hero-text">
+              <div class="tp-hero-title">三方歌单导入</div>
+              <div class="tp-hero-sub">从酷狗 / 酷我 / 网易云 / QQ 音乐导入歌单到曲库</div>
+            </div>
+          </div>
+          <!-- 步骤指示：随操作进度点亮 -->
+          <div class="tp-steps" id="tp-steps">
+            <span class="tp-step active"><i>1</i>选择平台</span>
+            <span class="tp-step-line"></span>
+            <span class="tp-step" data-step="2"><i>2</i>粘贴链接</span>
+            <span class="tp-step-line"></span>
+            <span class="tp-step" data-step="3"><i>3</i>解析导入</span>
+          </div>
+        </div>
+
+        <div class="tp-toolbar">
+          <!-- 平台选择：一行紧凑分段，实际值仍写回隐藏的 select -->
+          <div class="tp-platform-seg" id="tp-platform-tabs" role="tablist" aria-label="选择音源平台">
+            <button type="button" class="tp-platform-seg-item active" data-tp-platform="kugou" onclick="setTpPlatform('kugou')">
+              <span class="material-symbols-outlined">music_note</span>酷狗
+            </button>
+            <button type="button" class="tp-platform-seg-item" data-tp-platform="kuwo" onclick="setTpPlatform('kuwo')">
+              <span class="material-symbols-outlined">graphic_eq</span>酷我
+            </button>
+            <button type="button" class="tp-platform-seg-item" data-tp-platform="netease" onclick="setTpPlatform('netease')">
+              <span class="material-symbols-outlined">cloud</span>网易云
+            </button>
+            <button type="button" class="tp-platform-seg-item" data-tp-platform="qq" onclick="setTpPlatform('qq')">
+              <span class="material-symbols-outlined">headphones</span>QQ 音乐
+            </button>
+          </div>
+          <select id="tp-platform" class="tp-platform-native" tabindex="-1" aria-hidden="true">
             <option value="kugou">酷狗</option>
             <option value="kuwo">酷我</option>
             <option value="netease">网易云</option>
             <option value="qq">QQ音乐</option>
           </select>
-          <input id="tp-url" type="text" placeholder="粘贴酷狗歌单链接或输入酷狗码（纯数字）" class="form-row-input tp-url-input" />
-        </div>
-        <p id="tp-hint" class="hint" style="font-size:calc(12px * var(--ui-scale, 1));color:var(--text-sub);margin:6px 0">支持酷狗概念版/标准版歌单链接，或直接输入酷狗码（纯数字）</p>
-        <div class="btn-group" style="margin-top:10px">
-          <button id="tp-parse-btn" class="btn btn-primary">解析歌单</button>
-          <button id="tp-clear-btn" class="btn btn-secondary">清空</button>
-        </div>
-      </div>
-      <div id="tp-list" class="card" style="display:none">
-        <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-          <h2 id="tp-list-title" style="margin:0">歌曲列表</h2>
-          <div class="btn-group-right" style="display:flex;gap:6px">
-            <button id="tp-batch-import-btn" class="btn btn-primary btn-small">批量导入</button>
+
+          <div class="tp-input-wrap">
+            <span class="material-symbols-outlined tp-input-icon">link</span>
+            <input id="tp-url" type="text" placeholder="粘贴歌单分享链接，或直接输入歌单 ID" />
+            <button id="tp-parse-btn" class="btn btn-primary tp-parse-btn">解析歌单</button>
           </div>
         </div>
-        <div id="tp-song-list" class="song-list" style="margin-top:10px"></div>
+
+        <div class="tp-form-foot">
+          <p id="tp-hint" class="hint tp-hint"></p>
+          <button id="tp-clear-btn" class="tp-clear-btn" type="button">清空</button>
+        </div>
+
+        <!-- 未解析时的引导态：撑满剩余空间，避免底部留白 -->
+        <div id="tp-idle" class="tp-idle">
+          <span class="tp-idle-icon material-symbols-outlined">queue_music</span>
+          <div class="tp-idle-title">还没有解析结果</div>
+          <div class="tp-idle-desc">选择平台并粘贴歌单链接，点击「解析歌单」后即可在这里预览歌曲并批量导入</div>
+        </div>
+
+        <div id="tp-list" class="tp-result-card" style="display:none">
+          <div class="tp-result-head">
+            <div class="tp-result-info">
+              <div class="tp-result-name" id="tp-list-title">歌曲列表</div>
+              <div class="tp-result-meta">
+                <span id="tp-result-count">0 首</span>
+                <span class="tp-meta-sep">·</span>
+                <span id="tp-result-selected">已选 0</span>
+              </div>
+            </div>
+            <div class="tp-result-actions">
+              <button id="tp-select-all-btn" class="btn btn-small" type="button">全选</button>
+              <button id="tp-clear-select-btn" class="btn btn-small" type="button">清除选择</button>
+              <button id="tp-batch-import-btn" class="btn btn-primary btn-small">批量导入</button>
+            </div>
+          </div>
+          <div id="tp-song-list" class="song-list"></div>
+        </div>
       </div>
     </section>
 
@@ -440,9 +499,11 @@
           <span class="material-symbols-outlined md-setting-row-arrow">chevron_right</span>
         </div>
       </div>
+
       <div class="card">
         <h2><span class="material-symbols-outlined">tune</span>播放设置</h2>
         <div class="setting-item">
+          <span class="setting-icon"><span class="material-symbols-outlined">high_quality</span></span>
           <div class="setting-info">
             <div class="setting-name">默认音质</div>
             <div class="setting-desc">播放时先尝试该音质，不可用则自动降级尝试更低音质，直至最低音质都失败才反馈播放失败</div>
@@ -456,6 +517,7 @@
         </div>
         <div id="quality-status"></div>
         <div class="setting-item">
+          <span class="setting-icon"><span class="material-symbols-outlined">cast_connected</span></span>
           <div class="setting-info">
             <div class="setting-name">宿主播放器接管</div>
             <div class="setting-desc">开启后点击播放将歌曲写入 Songloft 曲库并交由宿主播放器播放，页面播放器同步进度与控制；在浏览器独立打开时自动回退为内置播放</div>
@@ -466,6 +528,7 @@
           </label>
         </div>
         <div class="setting-item">
+          <span class="setting-icon"><span class="material-symbols-outlined">devices</span></span>
           <div class="setting-info">
             <div class="setting-name">播放界面</div>
             <div class="setting-desc">选「插件播放器」显示插件自己的播放条；选「Songloft 播放器」在宿主有歌时隐藏插件播放条，改用宿主底部播放条显示。宿主会按插件版本缓存这个声明，切换后插件会自动刷新一次页面让它重新读取。与「宿主播放器接管」相互独立</div>
@@ -486,6 +549,7 @@
       <div class="card">
         <h2><span class="material-symbols-outlined">palette</span>外观设置</h2>
         <div class="setting-item">
+          <span class="setting-icon"><span class="material-symbols-outlined">format_size</span></span>
           <div class="setting-info">
             <div class="setting-name">界面字号缩放</div>
             <div class="setting-desc">按比例缩放插件页面的文字大小，用于与 Songloft 宿主界面字号保持协调（100% 为原始大小）</div>

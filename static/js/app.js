@@ -108,6 +108,22 @@
     el.innerHTML = '<div class="message ' + (isError ? 'error-message' : 'success-message') + '">' + msg + '</div>';
   }
 
+  // 封面兜底：部分音源封面域名（如酷我 img1.kwcdn.kuwo.cn）HTTPS 证书与域名不匹配，
+  // 直连会报 ERR_CERT_COMMON_NAME_INVALID；而 https 页面加载 http 图片又会被
+  // 混合内容策略拦截。图片首次加载失败时改走插件后端同源代理，由服务端取图
+  //（后端先试 https，失败自动退回 http）。代理再次失败时交还原有的 onerror 兜底图标。
+  document.addEventListener('error', function (e) {
+    var img = e && e.target;
+    if (!img || img.tagName !== 'IMG') return;
+    if (img.getAttribute('data-cover-proxied') === '1') return;
+    var src = img.getAttribute('src') || '';
+    if (!/^https?:\/\//i.test(src)) return;
+    img.setAttribute('data-cover-proxied', '1');
+    // 拦下这次失败，避免行内 onerror 先把图片隐藏、导致代理重试看不到结果
+    if (e.stopPropagation) e.stopPropagation();
+    img.src = apiUrl('/cover-proxy', 'url=' + encodeURIComponent(src));
+  }, true);
+
   // --- 顶部导航标签切换 ---
   var navTabs = document.querySelectorAll('.nav-tab');
   var tabPages = document.querySelectorAll('.tab-page');
@@ -128,6 +144,8 @@
     tabPages.forEach(function (p) {
       p.classList.toggle('active', p.getAttribute('data-page') === name);
     });
+    // 三方歌单页在宽屏下铺满视口（播放条悬浮不占位），由 CSS 按断点决定是否生效
+    document.body.classList.toggle('tp-page', name === 'thirdparty');
     if (typeof isMobileView === 'function' && isMobileView() && prev !== name) {
       mdRestoreScrollFor(name);
     }
@@ -3233,7 +3251,7 @@
   }
 
   // 内置 <audio> 播放（未开启接管或接管失败时的回退路径）
-  function playWithAudio(item, quality) {
+  function playWithAudio(item, quality, lyrTk) {
     // 由插件自己播放：先退出宿主接管态，播放条改由 <audio> 驱动
     deactivateHostSync();
     ajax('POST', '/source', { musicItem: item, quality: quality }, function (err, data) {
@@ -3251,25 +3269,16 @@
       if (p && p.catch) {
         p.catch(function () { /* 自动播放被拦截时保持静默 */ });
       }
+      // 起播已发起，再取歌词，避免阻塞关键路径
+      fetchLyric(item, lyrTk !== undefined ? lyrTk : newLyricToken());
     });
   }
 
-  // 把歌曲插到「当前播放的下一首」并立即播放；队列为空时退回整队替换
+  // 播放入队：宿主 play(id) 本身语义就是「选中已有条目或追加」，
+  // 一次桥调用即可完成入队+起播。此前先 getState、再 insertToQueue、再 play，
+  // 多了两轮 postMessage 往返和一次 getSong 请求，是起播延迟的额外来源。
   function enqueueNextAndPlay(sp, songId) {
-    return Promise.resolve(sp.player.getState()).then(function (st) {
-      var q = (st && st.queue) || [];
-      if (!q.length) return Promise.resolve(sp.player.setQueue([songId], { startIndex: 0 }));
-      // 已在队列中：直接切过去，避免重复堆积
-      for (var i = 0; i < q.length; i++) {
-        if (q[i] && q[i].id === songId) return Promise.resolve(sp.player.play(songId));
-      }
-      var cur = (st && typeof st.current_index === 'number' && st.current_index >= 0) ? st.current_index : q.length - 1;
-      return Promise.resolve(sp.player.insertToQueue(cur + 1, songId)).then(function () {
-        return sp.player.play(songId);
-      });
-    }, function () {
-      return sp.player.setQueue([songId], { startIndex: 0 });
-    });
+    return Promise.resolve(sp.player.play(songId));
   }
 
   // 宿主播放器接管：入库拿 songId 后调用宿主 player 播放
@@ -3277,22 +3286,43 @@
   function tryHostTakeover(item, quality, cb) {
     var sp = window.SongloftPlugin;
     if (!sp || !sp.host || !sp.player) return false;
-    ajax('POST', '/api/host-takeover/play', { musicItem: item, quality: quality }, function (err, data) {
+    var t0 = Date.now();
+    // baseUrl 用于后端拼接封面代理的绝对地址（后端拿不到 Host 头）
+    ajax('POST', '/api/host-takeover/play', { musicItem: item, quality: quality, baseUrl: location.origin }, function (err, data) {
       if (err || !data || !data.songId) { cb(false); return; }
-      var avail;
-      try {
-        avail = sp.host.isAvailable ? sp.host.isAvailable() : Promise.resolve(true);
-      } catch (e) { cb(false); return; }
-      Promise.resolve(avail).then(function (ok) {
-        if (!ok) { cb(false); return; }
-        return enqueueNextAndPlay(sp, data.songId).then(function () {
-          if (data.coverUrl) hostCoverMap[String(data.songId)] = data.coverUrl;
-          hostMusicMap[String(data.songId)] = item;
-          cb(true, data);
-        }, function () { cb(false); });
+      // 不再先查 host.isAvailable：部分客户端这步要走一次桥往返，
+      // 而 play() 失败本身会回退内置播放，没必要在关键路径上多等一轮
+      enqueueNextAndPlay(sp, data.songId).then(function () {
+        if (data.coverUrl) hostCoverMap[String(data.songId)] = data.coverUrl;
+        hostMusicMap[String(data.songId)] = item;
+        cb(true, data);
+        reportStartupTiming(sp, t0, data);
       }, function () { cb(false); });
     });
     return true;
+  }
+
+  // 起播耗时拆分：宿主 play(id) 要等音频引擎加载完才开始出声，
+  // 所以客户端耗时与服务端耗时的差额就是宿主加载/缓冲时间。
+  // 同时显示宿主实际使用的播放地址是「直连音源」还是「宿主服务器中转」。
+  function reportStartupTiming(sp, t0, data) {
+    var client = Date.now() - t0;
+    var tm = data.timings || {};
+    var text = '起播 ' + client + 'ms';
+    if (tm.total != null) {
+      var hostMs = Math.max(0, client - tm.total);
+      text += '（服务端 ' + tm.total + 'ms：解析 ' + tm.source + ' / 入库 ' + tm.create +
+        '；宿主加载≈' + hostMs + 'ms）';
+    }
+    mdSaveQueueDebug({ text: text });
+    renderQueueDebug();
+    Promise.resolve(sp.player.getState()).then(function (st) {
+      var url = st && st.current_song && st.current_song.url ? String(st.current_song.url) : '';
+      if (!url) return;
+      var kind = /^https?:\/\//i.test(url) ? '直连音源' : '宿主服务器中转';
+      mdSaveQueueDebug({ text: text + '，URL ' + kind });
+      renderQueueDebug();
+    }).catch(function () { /* ignore */ });
   }
 
   // --- 宿主接管模式：页面播放器条由宿主状态驱动（保持原有布局样式） ---
@@ -3817,8 +3847,13 @@
     gpTitle.textContent = item.title || '未知';
     gpArtist.textContent = Array.isArray(item.artist) ? item.artist.join(', ') : (item.artist || '');
     setBarCover(item.artwork || '');
+    // 立即作废旧歌词并清空，但不在这里请求新歌词：
+    // 插件后端是同一个运行时，歌词解析（多插件串行、单次最长 8s）会把
+    // 紧随其后的播放请求堵在后面，这是“点了很久才起播”的主因。
+    // 歌词改为起播发起之后再请求（见下面各分支）。
+    var lyrTk = newLyricToken();
+    applyLyric([], '');
     updateLyricPageMeta();
-    fetchLyric(item, newLyricToken());
 
     // 宿主播放界面下强制走宿主播放：隐藏了插件播放条，内置 audio 没有操作入口
     var useHostPlayback = !mdForceLocalOnce && (hostTakeover || (playerUI === 'host' && !hostCapUnsupported));
@@ -3826,18 +3861,22 @@
       var attempted = tryHostTakeover(item, quality, function (ok, data) {
         if (ok) {
           try { gpAudio.pause(); } catch (e) { /* ignore */ }
+          var sameSong = takeoverSongId === data.songId;
           activateHostSync(data.songId);
           clearPlayLoading();
+          // 起播已经发起，此时再取歌词，避免占用插件运行时的关键路径。
+          // 换歌时 applyHostState 会按 hostMusicMap 自行取歌词，这里只补同曲重播。
+          if (sameSong) fetchLyric(item, lyrTk);
           // 不自动打开宿主全屏页：宿主 openPlayer 默认落在歌词页，
           // 这里要保持停留在插件页，由宿主底部播放条接管展示。
         } else {
           deactivateHostSync();
-          playWithAudio(item, quality);
+          playWithAudio(item, quality, lyrTk);
         }
       });
       if (attempted) return;
     }
-    playWithAudio(item, quality);
+    playWithAudio(item, quality, lyrTk);
   }
 
   gpAudio.addEventListener('timeupdate', updateLyric);
@@ -5300,7 +5339,8 @@
   var _tpImportState = null;
 
   function switchToTpTab() {
-    // no-op on tab switch
+    // 切回该页时按当前窗口重新计算列表高度（隐藏状态下量不到位置）
+    if (typeof tpSongs !== 'undefined' && tpSongs.length) requestAnimationFrame(fitTpListHeight);
   }
 
   // 三方平台切换：更新 placeholder 与提示
@@ -5331,34 +5371,77 @@
     tpUrlEl.placeholder = cfg.placeholder;
     if (tpHintEl) tpHintEl.textContent = cfg.hint;
   }
-  tpPlatformEl.addEventListener('change', updateTpPlatformUI);
+  tpPlatformEl.addEventListener('change', function () {
+    updateTpPlatformUI();
+    syncTpPlatformTabs();
+  });
   updateTpPlatformUI();
+
+  // 平台胶囊：点击后同步隐藏的 select（保留原有取值逻辑），并刷新提示
+  window.setTpPlatform = function (p) {
+    if (!tpPlatformEl) return;
+    tpPlatformEl.value = p;
+    updateTpPlatformUI();
+    syncTpPlatformTabs();
+  };
+  function syncTpPlatformTabs() {
+    var box = document.getElementById('tp-platform-tabs');
+    if (!box || !tpPlatformEl) return;
+    var cur = tpPlatformEl.value || 'kugou';
+    Array.prototype.forEach.call(box.querySelectorAll('.tp-platform-seg-item'), function (tab) {
+      tab.classList.toggle('active', tab.getAttribute('data-tp-platform') === cur);
+    });
+  }
+  syncTpPlatformTabs();
 
   document.getElementById('tp-parse-btn').addEventListener('click', async function () {
     var url = tpUrlEl.value.trim();
-    if (!url) { alert('请输入歌单链接'); return; }
+    if (!url) { showToast('请输入歌单链接', true); return; }
     var platform = tpPlatformEl.value || 'kugou';
     var btn = document.getElementById('tp-parse-btn');
     btn.disabled = true; btn.textContent = '解析中...';
     try {
       var resp = await fetch(apiUrl('/api/third-party/parse'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url, platform: platform }) });
       var data = await resp.json();
-      if (data.error) { alert('解析失败: ' + data.error); return; }
+      if (data.error) { showToast('解析失败：' + data.error, true); return; }
       tpSongs = data.songs || [];
       tpSelectedSongs = [];
       _tpMatchCache = {};
-      document.getElementById('tp-list-title').textContent = data.playlistName ? ('歌曲列表 (' + data.playlistName + ') - ' + tpSongs.length + ' 首') : ('歌曲列表 (' + tpSongs.length + ' 首)');
-      renderTpSongList();
+      document.getElementById('tp-list-title').textContent = data.playlistName || '歌曲列表';
+      // 结果区与引导态互斥：有结果时隐藏引导态，列表撑满工作台
+      document.getElementById('tp-idle').style.display = 'none';
       document.getElementById('tp-list').style.display = '';
-    } catch (e) { alert('解析失败: ' + String(e)); }
+      renderTpSongList();
+      updateTpSteps('parsed');
+    } catch (e) { showToast('解析失败：' + String(e), true); }
     finally { btn.disabled = false; btn.textContent = '解析歌单'; }
   });
 
   document.getElementById('tp-clear-btn').addEventListener('click', function () {
     document.getElementById('tp-url').value = '';
     document.getElementById('tp-list').style.display = 'none';
+    document.getElementById('tp-idle').style.display = '';
     tpSongs = []; tpSelectedSongs = []; _tpMatchCache = {};
+    updateTpSteps('reset');
   });
+
+  // 步骤指示：reset=回到第 1 步；input=已粘贴链接；parsed=解析完成
+  function updateTpSteps(mode) {
+    var steps = document.querySelectorAll('#tp-steps .tp-step');
+    if (!steps.length) return;
+    var states;
+    if (mode === 'parsed') states = ['done', 'done', 'active'];
+    else if (mode === 'input') states = ['done', 'active', ''];
+    else states = ['active', '', ''];
+    Array.prototype.forEach.call(steps, function (el, i) {
+      el.classList.remove('active', 'done');
+      if (states[i]) el.classList.add(states[i]);
+    });
+  }
+  tpUrlEl.addEventListener('input', function () {
+    updateTpSteps(tpUrlEl.value.trim() ? 'input' : 'reset');
+  });
+  updateTpSteps('reset');
 
   function renderTpSongList() {
     var container = document.getElementById('tp-song-list');
@@ -5394,7 +5477,20 @@
     html += '</div></div>';
     container.innerHTML = html;
     updateTpSelectedCount();
+    requestAnimationFrame(fitTpListHeight);
   }
+
+  // 列表高度现在完全交给 CSS：宽屏由工作台卡片撑满视口、列表内部滚动；
+  // 窄屏随页面滚动。这里仅清理旧版本可能残留的行内高度约束。
+  function fitTpListHeight() {
+    var el = document.getElementById('tp-song-list');
+    if (!el) return;
+    el.style.maxHeight = '';
+    el.style.overflowY = '';
+  }
+  window.addEventListener('resize', function () {
+    if (getActiveTab() === 'thirdparty') fitTpListHeight();
+  });
 
   window.onTpCbChange = function (idx, checked) {
     var song = tpSongs[idx];
@@ -5414,6 +5510,12 @@
     }
     updateTpSelectedCount();
   };
+
+  // 结果卡头部的全选 / 清除选择
+  var tpSelectAllBtn = document.getElementById('tp-select-all-btn');
+  if (tpSelectAllBtn) tpSelectAllBtn.addEventListener('click', function () { window.toggleAllTpSongs(true); });
+  var tpClearSelBtn = document.getElementById('tp-clear-select-btn');
+  if (tpClearSelBtn) tpClearSelBtn.addEventListener('click', function () { window.toggleAllTpSongs(false); });
 
   // 单曲导入：先弹窗选歌单，确认后匹配并导入
   window.tpImportOne = function (idx, btn) {
@@ -5740,6 +5842,13 @@
     });
     var allCb = document.getElementById('tp-select-all-header');
     if (allCb) allCb.checked = cbs.length > 0 && checkedCount === cbs.length;
+    var countEl = document.getElementById('tp-result-count');
+    if (countEl) countEl.textContent = tpSongs.length + ' 首';
+    var selEl = document.getElementById('tp-result-selected');
+    if (selEl) {
+      selEl.textContent = '已选 ' + checkedCount;
+      selEl.classList.toggle('has-sel', checkedCount > 0);
+    }
     var btn = document.getElementById('tp-batch-import-btn');
     if (btn) btn.textContent = checkedCount > 0 ? ('批量导入 (' + checkedCount + ')') : '批量导入';
   }
@@ -6443,7 +6552,7 @@
     }
 
     // 先入库并播放第一首，保证点击后马上出声
-    ajax('POST', '/api/host-takeover/play', { musicItem: songs[0], quality: defaultQuality }, function (err, data) {
+    ajax('POST', '/api/host-takeover/play', { musicItem: songs[0], quality: defaultQuality, baseUrl: location.origin }, function (err, data) {
       if (token !== mdQueueFillToken) return;
       if (err || !data || data.songId == null) {
         resolveAndPlay(songs[0], defaultQuality);
@@ -6533,7 +6642,7 @@
         step();
         return;
       }
-      ajax('POST', '/api/host-takeover/play', { musicItem: songs[i], quality: defaultQuality }, function (err, data) {
+      ajax('POST', '/api/host-takeover/play', { musicItem: songs[i], quality: defaultQuality, baseUrl: location.origin }, function (err, data) {
         if (token !== mdQueueFillToken) return;
         if (err || !data || data.songId == null) {
           // 单首解析失败带延迟重试（最多 2 次）：立即重试多半还是被限流

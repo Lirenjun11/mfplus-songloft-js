@@ -158,6 +158,35 @@ function writeSourceCache(key: string, source: MediaSource): void {
 // 音源解析单独的超时：30s 一个音质、串行降级 4 级最坏要 2 分钟，
 // 反代下更容易触发长等待。12s 足够覆盖正常解析，失败就快速降级。
 const SOURCE_TIMEOUT = 12000;
+// 音质兜底并行阈值：首选音质超过这个时间还没结果，就并行启动下一级，
+// 谁先返回用谁。串行降级最坏 4×12s，慢音源接口会把起播拖到十几秒。
+const SOURCE_HEDGE_MS = 900;
+
+interface ResolvedSource {
+  source: MediaSource;
+  quality: string;
+}
+
+// 单音质解析：失败/加密格式/无地址都返回 null，不抛错
+async function resolveOneQuality(plugin: MusicFreePlugin, musicItem: MusicItem, q: string, platform: string): Promise<ResolvedSource | null> {
+  try {
+    const source = await withTimeout(plugin.getMediaSource!(musicItem, q), SOURCE_TIMEOUT, `getMediaSource[${platform}][${q}]`);
+    if (!source || !source.url) return null;
+    // 校验返回的 URL 是否为不可播放的加密/私有格式（如 mgg/kgm/qmc 等）
+    const unplayable = detectUnplayableFormat(source.url, source);
+    if (unplayable) {
+      songloft.log.warn(`getMediaSource[${platform}][${q}] returned unplayable format (${unplayable}), trying lower quality`);
+      return null;
+    }
+    // 优先使用从 URL 检测到的真实音质作为返回值，避免界面显示与实际不符。
+    // 注意：不再因为“检测到的音质低于请求音质”而重试下一级——那会多打一次
+    // 音源接口，把起播时间翻倍；用户点播放要的是尽快出声。
+    return { source, quality: detectUrlQuality(source.url) || q };
+  } catch (error) {
+    songloft.log.warn(`getMediaSource[${platform}][${q}] failed: ${error}, trying lower quality`);
+    return null;
+  }
+}
 
 async function resolveMediaSourceWithFallback(plugin: MusicFreePlugin, musicItem: MusicItem, quality: string, platform: string): Promise<MediaSource | null> {
   const startIdx = QUALITY_ORDER.indexOf(quality);
@@ -165,36 +194,57 @@ async function resolveMediaSourceWithFallback(plugin: MusicFreePlugin, musicItem
   const cacheKey = sourceCacheKey(platform, musicItem, quality);
   const cached = readSourceCache(cacheKey);
   if (cached) return cached;
-  for (let i = startIdx; i < QUALITY_ORDER.length; i++) {
-    const q = QUALITY_ORDER[i];
-    try {
-      const source = await withTimeout(plugin.getMediaSource!(musicItem, q), SOURCE_TIMEOUT, `getMediaSource[${platform}][${q}]`);
-      if (source && source.url) {
-        // 校验返回的 URL 是否为不可播放的加密/私有格式（如 mgg/kgm/qmc 等）
-        const unplayable = detectUnplayableFormat(source.url, source);
-        if (unplayable) {
-          // 高音质可能返回加密文件，降级尝试下一级音质
-          songloft.log.warn(`getMediaSource[${platform}][${q}] returned unplayable format (${unplayable}), trying lower quality`);
-          continue;
-        }
-        // 校验返回的 URL 实际音质是否匹配请求的音质
-        const urlQuality = detectUrlQuality(source.url);
-        if (urlQuality && QUALITY_ORDER.indexOf(urlQuality) > i) {
-          // URL 实际音质低于请求音质，继续尝试更低质量
-          songloft.log.warn(`getMediaSource[${platform}][${q}] returned lower quality URL (detected: ${urlQuality}), trying lower quality`);
-          continue;
-        }
-        // 优先使用从 URL 检测到的真实音质作为返回值，避免界面显示与实际不符
-        const finalQuality = urlQuality || q;
-        const resolved: MediaSource = { ...source, quality: finalQuality, _fallback: i > startIdx ? QUALITY_ORDER.slice(startIdx, i) : undefined };
-        writeSourceCache(cacheKey, resolved);
-        return resolved;
-      }
-    } catch (error) {
-      songloft.log.warn(`getMediaSource[${platform}][${q}] failed: ${error}, trying lower quality`);
-    }
-  }
-  return null;
+
+  const candidates = QUALITY_ORDER.slice(startIdx);
+  // 阶梯式并发：首选音质先发；每 SOURCE_HEDGE_MS 没有结果就再启动下一级，
+  // 取第一个成功的结果。正常网络下首选音质 1s 内返回，不会产生额外请求。
+  const winner = await new Promise<ResolvedSource | null>((resolve) => {
+    let next = 0;
+    let active = 0;
+    let done = false;
+    let hedgeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const finish = (r: ResolvedSource | null) => {
+      if (done) return;
+      done = true;
+      if (hedgeTimer) { clearTimeout(hedgeTimer); hedgeTimer = null; }
+      resolve(r);
+    };
+
+    const scheduleHedge = () => {
+      if (done || hedgeTimer || next >= candidates.length) return;
+      hedgeTimer = setTimeout(() => {
+        hedgeTimer = null;
+        if (!done) launch();
+      }, SOURCE_HEDGE_MS);
+    };
+
+    const launch = () => {
+      if (done || next >= candidates.length) return;
+      const q = candidates[next++];
+      active++;
+      resolveOneQuality(plugin, musicItem, q, platform).then((r) => {
+        active--;
+        if (done) return;
+        if (r) { finish(r); return; }
+        // 这一级失败：还有候选就立刻试下一级，否则等所有并发都失败才收尾
+        if (next < candidates.length) launch();
+        else if (active === 0) finish(null);
+      });
+      scheduleHedge();
+    };
+
+    launch();
+  });
+
+  if (!winner) return null;
+  const resolved: MediaSource = {
+    ...winner.source,
+    quality: winner.quality,
+    _fallback: winner.quality !== quality ? [quality] : undefined,
+  } as MediaSource;
+  writeSourceCache(cacheKey, resolved);
+  return resolved;
 }
 
 // 主流音乐平台的加密/私有音频格式扩展名（标准播放器无法直接播放）
@@ -857,6 +907,39 @@ function takeoverKey(musicItem: any, platform: string): string {
   return `${platform}:${title}:${artist}`;
 }
 
+// 当前请求访问插件所用的对外地址（用于拼接封面代理的绝对地址）。
+// 注意：Go 的 r.Header 不包含 Host，插件侧拿不到真实域名，所以优先用前端
+// 传上来的 location.origin；取不到再从转发头兜底。
+function publicBaseUrl(req: HTTPRequest, fromBody?: string): string {
+  const bodyBase = String(fromBody || '').replace(/\/+$/, '');
+  if (/^https?:\/\/[^/]+$/i.test(bodyBase)) return bodyBase;
+  const h: any = (req && req.headers) || {};
+  const pick = (name: string): string => {
+    if (h[name] != null) return String(h[name]);
+    const lower = name.toLowerCase();
+    for (const k of Object.keys(h)) {
+      if (k.toLowerCase() === lower) return String(h[k]);
+    }
+    return '';
+  };
+  const raw = pick('origin') || pick('x-forwarded-host') || pick('host') || '';
+  const proto = (pick('x-forwarded-proto').split(',')[0].trim()) || 'https';
+  const hostPart = raw.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  if (!hostPart || hostPart === 'null') return '';
+  return `${proto}://${hostPart}`;
+}
+
+// 入库封面转成插件同源代理地址：酷我等 CDN 的 https 证书异常，
+// 宿主播放器直接加载原始外链会失败。cover-proxy 已加入 publicPaths，
+// 宿主侧不带 token 也能取到图。
+function proxiedCoverUrl(req: HTTPRequest, coverUrl: string, fromBody?: string): string {
+  if (!coverUrl) return '';
+  if (!/^https?:\/\//i.test(coverUrl)) return coverUrl;
+  const base = publicBaseUrl(req, fromBody);
+  if (!base) return coverUrl;
+  return `${base}/api/v1/jsplugin/mfplus/cover-proxy?url=${encodeURIComponent(coverUrl)}`;
+}
+
 router.post('/api/host-takeover/play', async (req) => {
   try {
     const body = await parseBody(req);
@@ -874,13 +957,18 @@ router.post('/api/host-takeover/play', async (req) => {
       return jsonResponse({ error: 'plugin not found or no getMediaSource' }, 404);
     }
 
+    const tStart = Date.now();
     const source = await resolveMediaSourceWithFallback(plugin, musicItem as MusicItem, quality, platform);
     if (!source || !source.url) return jsonResponse({ error: 'source_not_available' }, 404);
+    const tSource = Date.now() - tStart;
 
     const title = String(musicItem.title || '未知歌曲');
     const artist = Array.isArray(musicItem.artist) ? musicItem.artist.join(' / ') : String(musicItem.artist || '');
     const album = String(musicItem.album || '');
     const coverUrl = String(musicItem.artwork || musicItem.cover || musicItem.cover_url || '');
+    // 给宿主用的封面地址：外链一律转成插件同源代理，避免酷我等 CDN 的
+    // https 证书异常导致宿主播放器封面空白
+    const hostCoverUrl = proxiedCoverUrl(req, coverUrl, String(body.baseUrl || ''));
     const duration = normalizeDuration(musicItem.duration);
     const key = takeoverKey(musicItem, platform);
 
@@ -897,12 +985,17 @@ router.post('/api/host-takeover/play', async (req) => {
     // 反代下能省掉一次宿主写库往返（重复点播几乎立即起播）
     if (prev && prev.songId && (source as MediaSource)._cached === true) {
       songId = prev.songId;
+      // 旧数据里存的还是原始外链封面（证书异常的那类）：后台补写成代理地址，
+      // 不阻塞起播；写库失败也不影响本次播放
+      if (hostCoverUrl && prev.coverUrl !== hostCoverUrl) {
+        songsApi.update(prev.songId, { coverUrl: hostCoverUrl }).catch(() => { /* ignore */ });
+      }
     } else if (prev && prev.songId) {
       // 已入库过：刷新直链后复用，避免重复堆积
       try {
         await songsApi.update(prev.songId, {
           url: source.url, title, artist, album, duration,
-          ...(coverUrl ? { coverUrl } : {}),
+          ...(hostCoverUrl ? { coverUrl: hostCoverUrl } : {}),
         });
         songId = prev.songId;
       } catch {
@@ -915,7 +1008,7 @@ router.post('/api/host-takeover/play', async (req) => {
         title,
         artist,
         album,
-        ...(coverUrl ? { coverUrl } : {}),
+        ...(hostCoverUrl ? { coverUrl: hostCoverUrl } : {}),
         ...(duration > 0 ? { duration } : {}),
         sourceData: JSON.stringify(musicItem),
         dedupKey: key,
@@ -923,8 +1016,10 @@ router.post('/api/host-takeover/play', async (req) => {
       songId = created && created[0] && created[0].id ? created[0].id : null;
     }
     if (songId === null) return jsonResponse({ error: 'create song failed' }, 500);
-    map[key] = { songId, coverUrl: coverUrl || (prev ? prev.coverUrl || '' : '') };
-    try { await songloft.storage.set('host_takeover_song_map', JSON.stringify(map)); } catch { /* ignore */ }
+    const tCreate = Date.now() - tStart;
+    map[key] = { songId, coverUrl: hostCoverUrl || (prev ? prev.coverUrl || '' : '') };
+    // 映射表写盘不阻塞起播响应：这是内部兜底数据，晚几百毫秒落盘不影响播放
+    songloft.storage.set('host_takeover_song_map', JSON.stringify(map)).catch(() => { /* ignore */ });
 
     // 歌词不在这里急切抓取：整批导入时逐首 getLyric（网络）+ 写库会把 QuickJS
     // 运行时占住几分钟，宿主/插件全都跟着变卡。宿主自己的播放页歌词由
@@ -937,9 +1032,11 @@ router.post('/api/host-takeover/play', async (req) => {
       artist,
       album,
       duration,
-      coverUrl,
+      coverUrl: hostCoverUrl,
       url: source.url,
       quality: (source as any).quality || quality,
+      // 起播耗时拆分：解析音源 / 入库（含缓存命中）
+      timings: { source: tSource, create: tCreate, total: Date.now() - tStart },
     });
   } catch (error) {
     return jsonResponse({ error: String(error) }, 500);
@@ -959,6 +1056,186 @@ router.get('/api/host-takeover/covers', async () => {
     return jsonResponse(covers);
   } catch (error) {
     return jsonResponse({}, 200);
+  }
+});
+
+// ===== 封面代理 =====
+// 部分音源封面域名（如酷我 img1.kwcdn.kuwo.cn）HTTPS 证书与域名不匹配，
+// 浏览器直接加载会报 ERR_CERT_COMMON_NAME_INVALID；而 https 页面加载 http
+// 图片又会被混合内容策略拦截。由插件后端取图后同源返回，规避两个问题。
+// 注意：宿主 Go 层的 HTTPResponse.body 只接受字符串，二进制要落盘后用
+// serveFile 指令交给 Go 层直接 serve（零拷贝、支持缓存与 Range）。
+const COVER_CACHE_DIR = 'cover-cache';
+let coverCacheDirReady = false;
+const coverCacheWritten = new Set<string>();
+
+// 禁止代理内网地址，避免被当作 SSRF 跳板
+function isPrivateHost(host: string): boolean {
+  const h = host.toLowerCase();
+  if (!h) return true;
+  if (h === 'localhost' || h === '::1' || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(h)) return true;
+  const m = h.match(/^172\.(\d+)\./);
+  if (m) { const n = Number(m[1]); if (n >= 16 && n <= 31) return true; }
+  return false;
+}
+
+// 文件名用的短哈希（FNV-1a + 变体混合），避免 URL 过长或含非法字符
+function coverHash(s: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = (h1 ^ c) >>> 0;
+    h1 = (h1 * 16777619) >>> 0;
+    h2 = (h2 + c * 31) >>> 0;
+    h2 = (h2 ^ (h2 << 7)) >>> 0;
+  }
+  return h1.toString(16) + h2.toString(16);
+}
+
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function bytesToBase64(bytes: Uint8Array): string {
+  let out = '';
+  let i = 0;
+  for (; i + 2 < bytes.length; i += 3) {
+    const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+    out += B64_CHARS[(n >> 18) & 63] + B64_CHARS[(n >> 12) & 63] +
+      B64_CHARS[(n >> 6) & 63] + B64_CHARS[n & 63];
+  }
+  const rem = bytes.length - i;
+  if (rem === 1) {
+    const n = bytes[i] << 16;
+    out += B64_CHARS[(n >> 18) & 63] + B64_CHARS[(n >> 12) & 63] + '==';
+  } else if (rem === 2) {
+    const n = (bytes[i] << 16) | (bytes[i + 1] << 8);
+    out += B64_CHARS[(n >> 18) & 63] + B64_CHARS[(n >> 12) & 63] + B64_CHARS[(n >> 6) & 63] + '=';
+  }
+  return out;
+}
+
+function coverExtFromUrl(url: string, contentType: string): string {
+  const ct = contentType.toLowerCase();
+  if (ct.indexOf('png') >= 0) return 'png';
+  if (ct.indexOf('webp') >= 0) return 'webp';
+  if (ct.indexOf('gif') >= 0) return 'gif';
+  if (ct.indexOf('bmp') >= 0) return 'bmp';
+  if (ct.indexOf('jpeg') >= 0 || ct.indexOf('jpg') >= 0) return 'jpg';
+  const m = url.split('?')[0].match(/\.(jpe?g|png|webp|gif|bmp)$/i);
+  return m ? m[1].toLowerCase() : 'jpg';
+}
+
+async function ensureCoverCacheDir(): Promise<void> {
+  if (coverCacheDirReady) return;
+  await songloft.fs.mkdir(COVER_CACHE_DIR, { recursive: true });
+  coverCacheDirReady = true;
+}
+
+router.get('/cover-proxy', async (req) => {
+  try {
+    const qp = parseQuery(req.query || '');
+    const raw = String(qp['url'] || '');
+    // 不用 URL 构造器：QuickJS 运行时不一定内置（避免宿主版本差异）
+    const m = raw.match(/^(https?):\/\/([^/?#]+)([^#]*)$/i);
+    if (!m) return jsonResponse({ error: 'invalid url' }, 400);
+    const scheme = m[1].toLowerCase();
+    const hostPort = m[2];
+    const rest = m[3] || '';
+    let host = hostPort;
+    const at = host.lastIndexOf('@');
+    if (at >= 0) host = host.slice(at + 1);
+    if (host.charAt(0) === '[') {
+      const close = host.indexOf(']');
+      host = close >= 0 ? host.slice(1, close) : host;
+    } else {
+      const colon = host.indexOf(':');
+      if (colon >= 0) host = host.slice(0, colon);
+    }
+    host = host.toLowerCase();
+    if (!host) return jsonResponse({ error: 'invalid url' }, 400);
+    if (isPrivateHost(host)) return jsonResponse({ error: 'forbidden host' }, 403);
+
+    const origin = `${scheme}://${hostPort}`;
+    const key = origin + rest;
+    const hash = coverHash(key);
+
+    // 已缓存过：优先直接命中磁盘（扩展名按已知候选探测）
+    await ensureCoverCacheDir();
+    const exts = ['jpg', 'png', 'webp', 'gif', 'bmp'];
+    for (const e of exts) {
+      const rel = `${COVER_CACHE_DIR}/${hash}.${e}`;
+      if (coverCacheWritten.has(rel)) {
+        return {
+          statusCode: 200,
+          headers: { 'Cache-Control': 'public, max-age=86400' },
+          serveFile: { filePath: rel },
+        };
+      }
+      try {
+        if (await songloft.fs.exists(rel)) {
+          coverCacheWritten.add(rel);
+          return {
+            statusCode: 200,
+            headers: { 'Cache-Control': 'public, max-age=86400' },
+            serveFile: { filePath: rel },
+          };
+        }
+      } catch { /* ignore */ }
+    }
+
+    // 候选地址：优先直接取；酷我 CDN 的封面路径有时多一层数字段
+    //（如 /star/albumcover/300/120/s4s83/94/xxx.jpg），该地址是 404，
+    // 去掉多余段后（/star/albumcover/300/s4s83/94/xxx.jpg）才是真实图片。
+    // 因此原始地址失败后自动尝试修正后的路径。
+    const preferHttp = /(^|\.)kuwo\.cn$/i.test(host);
+    const schemes = preferHttp ? ['http', 'https'] : (scheme === 'https' ? ['https', 'http'] : ['http']);
+    const restVariants: string[] = [rest];
+    const pathFix = rest.match(/^(\/star\/(?:albumcover|starheads)\/\d+)\/\d+\/(.+)$/);
+    if (pathFix) restVariants.push(pathFix[1] + '/' + pathFix[2]);
+    const candidates: string[] = [];
+    for (const s of schemes) {
+      for (const r of restVariants) candidates.push(`${s}://${hostPort}${r}`);
+    }
+    let body: Uint8Array | null = null;
+    let type = 'image/jpeg';
+    let lastErr: unknown = null;
+    for (const u of candidates) {
+      try {
+        const resp = await withTimeout(
+          fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': origin + '/' } }),
+          8000,
+          'cover fetch',
+        );
+        if (!resp.ok) { lastErr = new Error('status ' + resp.status); continue; }
+        const ct = String(resp.headers.get('content-type') || '').split(';')[0].trim();
+        if (ct && !/^image\//i.test(ct)) { lastErr = new Error('not an image'); continue; }
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        if (!buf.length) { lastErr = new Error('empty body'); continue; }
+        body = buf;
+        type = ct || 'image/jpeg';
+        break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    // 取不到图时返回 404（用 502 会被 Cloudflare 替换成自己的错误页，前端只关心加载失败）
+    if (!body) return jsonResponse({ error: String(lastErr || 'fetch failed') }, 404);
+
+    const ext = coverExtFromUrl(key, type);
+    const rel = `${COVER_CACHE_DIR}/${hash}.${ext}`;
+    try {
+      await songloft.fs.writeFile(rel, bytesToBase64(body), { encoding: 'base64' });
+      coverCacheWritten.add(rel);
+    } catch (e) {
+      return jsonResponse({ error: 'cache write failed: ' + String(e) }, 500);
+    }
+    return {
+      statusCode: 200,
+      headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=86400' },
+      serveFile: { filePath: rel },
+    };
+  } catch (error) {
+    return jsonResponse({ error: String(error) }, 500);
   }
 });
 
