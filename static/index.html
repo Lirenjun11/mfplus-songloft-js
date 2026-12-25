@@ -563,18 +563,24 @@
       </div>
       <div class="card">
         <h2><span class="material-symbols-outlined">api</span>外部搜索接口</h2>
-        <p style="font-size:calc(13px * var(--ui-scale, 1));color:var(--text-sub);margin:0 0 10px">供外部系统调用的标准化搜索接口，支持通过关键词搜索歌曲并返回播放地址。</p>
-        <div class="form-row" style="align-items:center">
-          <label style="white-space:nowrap;font-size:calc(14px * var(--ui-scale, 1))">请求方式</label>
-          <code id="external-method" style="background:var(--bg-secondary);padding:4px 10px;border-radius:var(--radius);font-size:calc(14px * var(--ui-scale, 1))">POST</code>
-          <label style="white-space:nowrap;font-size:calc(14px * var(--ui-scale, 1));margin-left:16px">接口地址</label>
-          <input id="external-endpoint" type="text" readonly class="form-row-input" onclick="this.select()" />
-          <button class="btn btn-small" onclick="copyExternalEndpoint()">复制</button>
+        <p class="card-desc">供外部系统调用的标准化搜索接口，支持通过关键词搜索歌曲并返回播放地址。</p>
+        <div class="ext-api-row">
+          <div class="ext-api-field">
+            <span class="ext-api-label">请求方式</span>
+            <code id="external-method" class="ext-api-method">POST</code>
+          </div>
+          <div class="ext-api-field ext-api-field-grow">
+            <span class="ext-api-label">接口地址</span>
+            <div class="ext-api-copy">
+              <input id="external-endpoint" type="text" readonly class="form-row-input" onclick="this.select()" />
+              <button class="btn btn-small" onclick="copyExternalEndpoint()">复制</button>
+            </div>
+          </div>
         </div>
         <div id="external-status" style="margin-top:8px"></div>
-        <details style="margin-top:10px;font-size:calc(12px * var(--ui-scale, 1));color:var(--text-sub)">
-          <summary style="cursor:pointer;user-select:none">请求 / 响应示例</summary>
-          <pre style="background:var(--bg-secondary);padding:10px;border-radius:var(--radius);overflow-x:auto;margin:8px 0 0;line-height:1.5;font-size:calc(12px * var(--ui-scale, 1))"><code>{
+        <details>
+          <summary>请求 / 响应示例</summary>
+          <pre><code>{
   // 请求体
   "keyword": "歌曲名称",
   "hint": {
@@ -611,7 +617,7 @@
         <div class="card-head-row">
           <h2><span class="material-symbols-outlined">extension</span>已安装的插件</h2>
           <div class="card-head-actions">
-            <button class="btn btn-small" onclick="openAddPluginModal()">添加插件</button>
+            <button class="btn btn-primary btn-small" onclick="openAddPluginModal()">添加插件</button>
             <button class="btn btn-small" onclick="openSubModal()">订阅设置</button>
             <button class="btn btn-small" onclick="openSubModalAndUpdate()">全部更新</button>
           </div>

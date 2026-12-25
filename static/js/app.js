@@ -575,6 +575,7 @@
       // 无论成功失败都要解除首屏隐藏，否则拿不到设置时播放条永久不显示
       document.documentElement.classList.remove('player-ui-pending');
       if (err || !data) { applyPlayerUI(); return; }
+      if (data.version) { MD_PLUGIN_VERSION = String(data.version); renderQueueDebug(); }
       defaultQuality = data.defaultQuality || 'standard';
       qualitySelect.value = defaultQuality;
       hostTakeover = data.hostTakeover === true;
@@ -6415,8 +6416,8 @@
   }
 
   // ===== 队列诊断：记录最近一次播放列表写入的结果，显示在设置页，便于远程排障 =====
-  // 版本号跟随 plugin.json，不在此处单独维护
-  var MD_PLUGIN_VERSION = '0.0.3';
+  // 版本号跟随 plugin.json（由后端 /settings 返回，不在此处单独维护）
+  var MD_PLUGIN_VERSION = '';
 
   function mdSaveQueueDebug(info) {
     try {
@@ -6435,7 +6436,7 @@
     if (!el) return;
     var info = null;
     try { info = JSON.parse(localStorage.getItem('mfplus_queue_debug') || 'null'); } catch (e) { info = null; }
-    var text = 'mfplus v' + MD_PLUGIN_VERSION;
+    var text = 'mfplus' + (MD_PLUGIN_VERSION ? ' v' + MD_PLUGIN_VERSION : '');
     if (info && info.text) text += ' · ' + info.t + ' ' + info.text;
     el.textContent = text;
   }

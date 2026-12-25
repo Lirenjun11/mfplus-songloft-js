@@ -5172,3 +5172,191 @@ html.mobile-view .md-only-card { display: block; }
 .md-search-row.playing .md-song-title { color: var(--primary); }
 .md-search-more { padding: 12px 0; text-align: center; font-size: calc(11px * var(--ui-scale, 1)); color: var(--text-sub); opacity: .7; }
 body.md-search-open { overflow: hidden; }
+
+/* ── 25. PC 端体验优化（ui-ux-pro-max 准则：焦点可见 / 减弱动效 / 滚动条 / 密度）── */
+
+/* 25.1 全局可访问性基线 */
+html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+::selection { background: var(--primary); color: var(--on-primary); }
+:where(button, a, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* 加载指示是必要状态反馈，保留旋转 */
+  .item-action-btn.loading .material-symbols-outlined,
+  .md-appbar-btn.loading .material-symbols-outlined,
+  .md-feat-play.loading .material-symbols-outlined {
+    animation-duration: .9s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
+/* 25.2 PC 端（>750px）细化 */
+@media (min-width: 751px) {
+  /* 滚动条：细圆角 + 跟随主题令牌，深色主题下不再露出系统白条
+   * 注意不要同时写 scrollbar-width/scrollbar-color：标准属性一旦生效，
+   * Chromium 会忽略 ::-webkit-scrollbar 伪元素，退回带箭头的系统滚动条。 */
+  html { scrollbar-gutter: stable; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border: 2px solid transparent;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: var(--outline); background-clip: content-box; }
+  ::-webkit-scrollbar-button { display: none; }
+
+  /* 搜索框：宽屏加宽、聚焦光环、提交按钮圆形 hover */
+  body.nav-in-topbar .home-search-box { flex: 0 1 560px; max-width: 560px; }
+  .home-search-box:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-container); }
+  .home-search-submit { width: 30px; height: 30px; margin-right: -6px; border-radius: 50%; }
+  .home-search-submit:hover { background: var(--surface-highest); color: var(--text); opacity: 1; }
+
+  /* 顶部导航：更松的间距与更大点击区 */
+  body.nav-in-topbar .side-rail { gap: 6px; }
+  body.nav-in-topbar .nav-tab { width: 40px; height: 36px; border-radius: 12px; }
+
+  /* 热门搜索：网格等分，最后一行对齐 */
+  .hot-keyword-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+  .hot-keyword-card { flex: none; }
+
+  /* 卡片 hover：清晰的可点击反馈（抬升阴影 + 标题主色） */
+  .hero-item { transition: transform .2s ease, opacity .2s ease, box-shadow .2s ease; }
+  .hero-item:hover { box-shadow: var(--shadow-2); }
+  .rank-card-cover, .rank-card-cover-fallback { transition: box-shadow .2s ease; }
+  .rank-card:hover .rank-card-cover, .rank-card:hover .rank-card-cover-fallback { box-shadow: var(--shadow-2); }
+  .rank-card-body h3 { transition: color .15s; }
+  .rank-card:hover .rank-card-body h3 { color: var(--primary); }
+
+  /* 数据表数字列等宽对齐 */
+  .data-table td { font-variant-numeric: tabular-nums; }
+}
+
+/* ── 26. 设置页 UI 优化（ui-ux-pro-max：可读宽度 / 信息层次 / 控件对齐）──────────
+ * 新 class 为基础样式（移动端复用同一批卡片），PC 专属增强放在 media 内。 */
+
+/* 外部搜索接口：标签 + 控件两列字段 */
+.card-desc {
+  margin: 0 0 14px;
+  font-size: calc(13px * var(--ui-scale, 1));
+  color: var(--text-sub);
+  line-height: 1.6;
+}
+.ext-api-row { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.ext-api-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ext-api-field-grow { flex: 1 1 420px; }
+.ext-api-label {
+  font-size: calc(12px * var(--ui-scale, 1));
+  font-weight: 500;
+  color: var(--text-sub);
+  letter-spacing: .02em;
+}
+.ext-api-method {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: calc(13px * var(--ui-scale, 1));
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+.ext-api-copy { display: flex; gap: 8px; }
+.ext-api-copy .form-row-input { flex: 1; min-width: 0; height: 40px; }
+.ext-api-copy .btn { height: 40px; }
+[data-page="settings"] details {
+  margin-top: 14px;
+  font-size: calc(12px * var(--ui-scale, 1));
+  color: var(--text-sub);
+}
+[data-page="settings"] summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  font-weight: 500;
+  transition: background .15s, color .15s;
+}
+[data-page="settings"] summary::-webkit-details-marker { display: none; }
+/* 自绘三角指示器（不依赖图标字体，字体缺失也不会露文字） */
+[data-page="settings"] summary::before {
+  content: '';
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform .15s;
+}
+[data-page="settings"] details[open] summary::before { transform: rotate(90deg); }
+[data-page="settings"] summary:hover { background: var(--surface-high); color: var(--text); }
+[data-page="settings"] details pre {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface-high);
+  overflow-x: auto;
+  line-height: 1.55;
+  font-size: calc(12px * var(--ui-scale, 1));
+}
+
+/* PC（>750px）：设置页收窄阅读宽度 + 卡片/行/控件细节 */
+@media (min-width: 751px) {
+  /* 设置页与其它 PC 页面保持一致：全宽铺开，不单独限宽（限宽会在右侧留大片空白） */
+
+  /* 2. 卡片节奏与分区标题分隔线 */
+  [data-page="settings"] .card { padding: 22px 26px; margin-bottom: 18px; }
+  [data-page="settings"] .card > h2 {
+    margin-bottom: 4px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  [data-page="settings"] .card-head-row {
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  [data-page="settings"] .card-head-row h2 { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+
+  /* 3. 设置行：行距、图标主色点缀、标题加粗、控件等宽 */
+  [data-page="settings"] .setting-item { padding: 16px 0; gap: 14px; }
+  [data-page="settings"] .setting-icon { width: 36px; height: 36px; border-radius: 11px; color: var(--primary); }
+  [data-page="settings"] .setting-name { font-weight: 600; }
+  [data-page="settings"] .setting-desc { margin-top: 4px; }
+  [data-page="settings"] .setting-item .form-control { min-width: 172px; height: 40px; }
+
+  /* 4. 字号滑块：胶囊容器 + 数值居中 */
+  [data-page="settings"] .ui-scale-control {
+    gap: 14px;
+    padding: 6px 10px 6px 16px;
+    border-radius: 999px;
+    background: var(--surface-high);
+  }
+  [data-page="settings"] .ui-scale-range { width: 180px; }
+  [data-page="settings"] .ui-scale-value { min-width: 44px; text-align: center; color: var(--text); font-weight: 600; }
+
+  /* 5. 插件表：表头/行高对齐，操作列表头右对齐，提示文案与分隔线留白 */
+  [data-page="settings"] .plugin-sort-hint { margin: 0; line-height: 1.5; }
+  [data-page="settings"] .data-table th { padding-bottom: 8px; }
+  [data-page="settings"] .data-table th:last-child { text-align: right; }
+  [data-page="settings"] .data-table td { height: 52px; }
+}

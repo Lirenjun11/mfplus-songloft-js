@@ -1,6 +1,8 @@
 /// <reference types="@songloft/plugin-sdk" />
 import { jsonResponse, createRouter, parseQuery, type HTTPRequest, type HTTPResponse } from '@songloft/plugin-sdk';
 import { CryptoJs, axios, sanitizePluginCode, createEnv, createRequire } from './mf-runtime';
+// 版本号唯一来源：plugin.json（构建时由 esbuild 内联，无需手写版本）
+import pluginManifest from '../plugin.json';
 
 const PLUGIN_TIMEOUT = 30000;
 const QUALITY_ORDER = ['super', 'high', 'standard', 'low'];
@@ -1547,6 +1549,7 @@ router.get('/settings', async () => {
     const raw = await songloft.storage.get('adapter_settings');
     const settings = raw ? JSON.parse(String(raw)) : {};
     return jsonResponse({
+      version: pluginManifest.version,
       defaultQuality: settings.defaultQuality || 'standard',
       hostTakeover: settings.hostTakeover === true,
       uiScale: normalizeUiScale(settings.uiScale),
@@ -1586,6 +1589,7 @@ router.put('/settings', async (req) => {
     await songloft.storage.set('adapter_settings', JSON.stringify(settings));
     return jsonResponse({
       success: true,
+      version: pluginManifest.version,
       defaultQuality: settings.defaultQuality || 'standard',
       hostTakeover: settings.hostTakeover === true,
       uiScale: normalizeUiScale(settings.uiScale),
